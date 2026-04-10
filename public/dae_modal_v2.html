@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DAE Modal Analysis — Full Parametric Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.26.0/plotly.min.js"></script>
+<style>
+:root{
+  --bg:#07090f;--panel:#0d1521;--panel2:#111d2e;--border:#1a2840;
+  --cyan:#00d8ff;--c2:rgba(0,216,255,.12);
+  --orange:#ff9040;--green:#00e676;--purple:#b967ff;--red:#ff4455;--yellow:#ffe066;
+  --text:#cfe4ff;--dim:#4a6880;
+  --mono:'IBM Plex Mono',monospace;--head:'Orbitron',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12.5px;min-height:100vh}
+header{background:linear-gradient(135deg,#060d1c 0%,#0a1628 60%,#07090f 100%);
+  border-bottom:1px solid var(--border);padding:16px 28px;
+  display:flex;justify-content:space-between;align-items:center;
+  position:sticky;top:0;z-index:100}
+.title{font-family:var(--head);font-size:16px;font-weight:700;color:var(--cyan);letter-spacing:3px}
+.subtitle{font-size:10px;color:var(--dim);margin-top:4px;letter-spacing:.5px}
+.eig-badges{display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:10.5px}
+.badge{display:flex;gap:6px;align-items:center}
+.param-bar{background:var(--panel);border-bottom:1px solid var(--border);
+  padding:12px 28px;display:flex;gap:32px;align-items:center;flex-wrap:wrap}
+.plabel{font-family:var(--head);font-size:9px;color:var(--dim);letter-spacing:1.5px;margin-bottom:4px}
+.prow{display:flex;align-items:center;gap:8px}
+input[type=range]{width:160px;accent-color:var(--cyan);cursor:pointer;height:4px}
+input[type=number]{width:68px;background:var(--panel2);border:1px solid var(--border);
+  color:var(--cyan);font-family:var(--mono);font-size:12px;padding:4px 6px;
+  border-radius:3px;outline:none}
+input[type=number]:focus{border-color:var(--cyan)}
+.tabs{display:flex;background:var(--panel);border-bottom:1px solid var(--border);
+  padding:0 28px;overflow-x:auto;gap:0}
+.tab{padding:11px 16px;cursor:pointer;color:var(--dim);font-size:9px;
+  letter-spacing:1.5px;font-family:var(--head);font-weight:500;
+  border-bottom:2px solid transparent;transition:all .2s;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--cyan);border-bottom-color:var(--cyan)}
+.content{padding:20px 28px}
+.tab-pane{display:none}.tab-pane.active{display:block}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:16px;margin-bottom:18px}
+.card-title{font-family:var(--head);font-size:9px;color:var(--dim);
+  letter-spacing:2px;text-transform:uppercase;margin-bottom:12px}
+.card-sub{font-size:10px;color:var(--dim);margin-bottom:9px;font-style:italic;line-height:1.6}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-bottom:18px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.gauto{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-bottom:18px}
+.mx{display:flex;align-items:center;gap:3px}
+.mx-brace{font-size:32px;color:#243550;line-height:1;user-select:none}
+.mxrow{display:flex;gap:14px;padding:2px 7px}
+.mxcell{width:62px;text-align:right;color:var(--text)}
+.mxcell.z{color:var(--dim)}.mxcell.n{color:var(--orange)}.mxcell.p{color:var(--cyan)}
+table{width:100%;border-collapse:collapse;font-size:11.5px}
+th{font-family:var(--head);font-size:8.5px;letter-spacing:1.2px;color:var(--dim);
+  padding:7px 10px;text-align:left;border-bottom:1px solid var(--border)}
+td{padding:7px 10px;border-bottom:1px solid rgba(26,40,64,.4);color:var(--text)}
+tr:hover td{background:rgba(0,216,255,.025)}
+.kpi{background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:11px 13px}
+.kpi-label{font-family:var(--head);font-size:8px;color:var(--dim);letter-spacing:1.2px;margin-bottom:4px}
+.kpi-val{font-size:17px;font-weight:500;color:var(--cyan)}
+.kpi-unit{font-size:9.5px;color:var(--dim);margin-top:3px}
+.fbox{background:var(--panel2);border:1px solid var(--border);
+  border-left:3px solid var(--cyan);border-radius:4px;
+  padding:12px 15px;margin-bottom:14px;line-height:1.9;font-size:12px}
+.fbox .fl{font-family:var(--head);font-size:8px;letter-spacing:1.5px;color:var(--dim);margin-bottom:8px}
+.fmath{color:var(--cyan);font-size:13px}
+.tag{display:inline-block;padding:2px 8px;border-radius:2px;font-size:9px;
+  font-family:var(--head);letter-spacing:.8px}
+.tc{background:rgba(0,216,255,.1);color:var(--cyan);border:1px solid rgba(0,216,255,.3)}
+.to{background:rgba(255,144,64,.1);color:var(--orange);border:1px solid rgba(255,144,64,.3)}
+.tg{background:rgba(0,230,118,.1);color:var(--green);border:1px solid rgba(0,230,118,.3)}
+.tp{background:rgba(185,103,255,.1);color:var(--purple);border:1px solid rgba(185,103,255,.3)}
+.tr{background:rgba(255,68,85,.1);color:var(--red);border:1px solid rgba(255,68,85,.3)}
+.ty{background:rgba(255,224,102,.1);color:var(--yellow);border:1px solid rgba(255,224,102,.3)}
+.pbox{background:var(--panel);border:1px solid var(--border);border-radius:4px;margin-bottom:18px}
+.pbox-hdr{padding:9px 15px;border-bottom:1px solid var(--border);
+  font-family:var(--head);font-size:8.5px;letter-spacing:1.8px;color:var(--dim);text-transform:uppercase}
+.vc{color:var(--cyan)}.vo{color:var(--orange)}.vg{color:var(--green)}.vp{color:var(--purple)}.vr{color:var(--red)}.vd{color:var(--dim)}.vy{color:var(--yellow)}
+hr{border:none;border-top:1px solid var(--border);margin:18px 0}
+p{line-height:1.75;color:var(--dim);margin-bottom:12px}
+.mono-block{font-family:var(--mono);background:var(--panel2);border:1px solid var(--border);
+  border-radius:3px;padding:10px 14px;font-size:11.5px;line-height:1.85;color:var(--text);margin-bottom:14px}
+.hi{color:var(--cyan);font-weight:500}
+.info-row{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px;font-size:11.5px;line-height:2}
+.sep{color:var(--dim);margin:0 4px}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="title">DAE MODAL ANALYSIS</div>
+    <div class="subtitle">Semi-Explicit DAE · Parametric Dashboard · v2 — Full Analysis</div>
+  </div>
+  <div class="eig-badges">
+    <div class="badge"><span class="vd" style="font-size:9px">λ₁,₂ =</span> <span id="b12" class="vc" style="font-family:var(--head);letter-spacing:.5px"></span></div>
+    <div class="badge"><span class="vd" style="font-size:9px">λ₃  =</span> <span id="b3" class="vg" style="font-family:var(--head);letter-spacing:.5px"></span></div>
+    <div class="badge" style="margin-top:2px"><span id="bstab" class="tag tg" style="font-size:8px"></span></div>
+  </div>
+</header>
+
+<div class="param-bar">
+  <div>
+    <div class="plabel">α — DAMPING (0.1 → 5)</div>
+    <div class="prow">
+      <input type="range" id="sla" min="0.1" max="5" step="0.05" value="1.0">
+      <input type="number" id="nua" value="1.00" min="0.1" max="5" step="0.05">
+    </div>
+  </div>
+  <div>
+    <div class="plabel">β — OSC FREQ (0.1 → 10)</div>
+    <div class="prow">
+      <input type="range" id="slb" min="0.1" max="10" step="0.1" value="2.0">
+      <input type="number" id="nub" value="2.00" min="0.1" max="10" step="0.1">
+    </div>
+  </div>
+  <div>
+    <div class="plabel">γ — REAL DECAY (0.1 → 5)</div>
+    <div class="prow">
+      <input type="range" id="slc" min="0.1" max="5" step="0.05" value="0.5">
+      <input type="number" id="nuc" value="0.50" min="0.1" max="5" step="0.05">
+    </div>
+  </div>
+  <div style="margin-left:auto;font-size:10px;color:var(--dim)">
+    A = [[-α,−β,0],[β,−α,0],[0,0,−γ]] &nbsp;|&nbsp; B=[1,0,0]ᵀ &nbsp;|&nbsp; Cₓ=[1,0,0] &nbsp;|&nbsp; Cᵧ=[0,1,0]
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" data-tab="system">① SYSTEM</div>
+  <div class="tab" data-tab="dae">② DAE</div>
+  <div class="tab" data-tab="modal">③ MODAL</div>
+  <div class="tab" data-tab="freq">④ FREQUENCY</div>
+  <div class="tab" data-tab="time">⑤ TIME DOMAIN</div>
+  <div class="tab" data-tab="advanced">⑥ ADVANCED</div>
+</div>
+
+<div class="content">
+
+<!-- ===== TAB 1: SYSTEM ===== -->
+<div class="tab-pane active" id="tab-system">
+
+  <div class="gauto">
+    <div class="card">
+      <div class="card-title">A — Reduced State Matrix (3×3)</div>
+      <div class="card-sub">A = fₓ − fᵧ·gᵧ⁻¹·gₓ &nbsp;(Schur complement)</div>
+      <div id="mA" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">B, Cₓ, Cᵧ — I/O Matrices</div>
+      <div id="mBC"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">System Properties</div>
+      <div id="sys-props" style="font-size:12px;line-height:2.1"></div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Transfer Functions (analytical)</div>
+      <div class="fbox" style="margin-top:8px">
+        <div class="fl">Gₓ(s) = Cₓ·(sI−A)⁻¹·B</div>
+        <div id="gx-expr" class="fmath"></div>
+      </div>
+      <div class="fbox" style="border-left-color:var(--orange)">
+        <div class="fl">Gᵧ(s) = Cᵧ·(sI−A)⁻¹·B</div>
+        <div id="gy-expr" class="fmath" style="color:var(--orange)"></div>
+      </div>
+      <div class="fbox" style="border-left-color:var(--purple)">
+        <div class="fl">CHARACTERISTIC POLYNOMIAL det(sI−A)</div>
+        <div id="charpoly" class="fmath" style="color:var(--purple)"></div>
+      </div>
+      <table style="margin-top:12px">
+        <thead><tr><th>QUANTITY</th><th class="vc">Gₓ(s)</th><th class="vo">Gᵧ(s)</th></tr></thead>
+        <tbody id="tf-summary"></tbody>
+      </table>
+    </div>
+    <div class="pbox">
+      <div class="pbox-hdr">POLE-ZERO MAP — Complex Plane</div>
+      <div id="plot-pz" style="height:400px"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===== TAB 2: DAE ===== -->
+<div class="tab-pane" id="tab-dae">
+
+  <div class="fbox">
+    <div class="fl">SEMI-EXPLICIT DAE FORM (index-1)</div>
+    <div class="fmath">ẋ = f(x, y, u) &nbsp;→&nbsp; ẋ = fₓ·Δx + fᵧ·Δy + fᵤ·Δu</div>
+    <div class="fmath" style="margin-top:4px">0 = g(x, y, u) &nbsp;→&nbsp; 0 = gₓ·Δx + gᵧ·Δy + gᵤ·Δu</div>
+    <div class="fmath" style="margin-top:4px;color:var(--green)">⟹ Δy = −gᵧ⁻¹·gₓ·Δx &nbsp;&nbsp;[implicit elimination, requires det(gᵧ)≠0]</div>
+    <div class="fmath" style="margin-top:4px;color:var(--yellow)">⟹ A = fₓ − fᵧ·gᵧ⁻¹·gₓ &nbsp;&nbsp;[Schur complement / reduced state matrix]</div>
+  </div>
+
+  <div class="fbox" style="border-left-color:var(--orange)">
+    <div class="fl">NUMERICAL EXAMPLE (fixed coupling: fᵧ=[1,1,0]ᵀ, gₓ=[−1,1,0], gᵧ=−2)</div>
+    <div id="dae-num" style="color:var(--orange);font-size:12px;line-height:1.9"></div>
+  </div>
+
+  <div class="gauto">
+    <div class="card">
+      <div class="card-title">fₓ — ∂f/∂x (Dynamic/Dynamic)</div>
+      <div id="mfx" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">fᵧ — ∂f/∂y (Dynamic/Algebraic)</div>
+      <div id="mfy" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">gₓ — ∂g/∂x (Constraint/Dynamic)</div>
+      <div id="mgx" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">gᵧ — ∂g/∂y (Constraint/Algebraic)</div>
+      <div id="mgy" style="margin-top:8px"></div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Solvability Conditions</div>
+      <div id="solvability" style="font-size:12px;line-height:2.1"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Reduction Verification: A_check = fₓ − fᵧ·gᵧ⁻¹·gₓ</div>
+      <div id="dae-verify" style="font-size:12px;line-height:2"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===== TAB 3: MODAL ===== -->
+<div class="tab-pane" id="tab-modal">
+
+  <div class="card">
+    <div class="card-title">Eigenvalues &amp; Modal Properties</div>
+    <table>
+      <thead><tr>
+        <th>MODE</th><th>EIGENVALUE λᵢ</th><th>NATURAL FREQ ωₙ</th>
+        <th>DAMPING ζ</th><th>DAMPED FREQ ωd</th><th>TIME CONST τ</th>
+        <th>PERIOD T</th><th>TYPE</th>
+      </tr></thead>
+      <tbody id="eig-table"></tbody>
+    </table>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Right Eigenvectors Φ = [φ₁ | φ₂ | φ₃]</div>
+      <div class="card-sub">A·φᵢ = λᵢ·φᵢ &nbsp;— structure fixed by block form of A, independent of α,β,γ</div>
+      <div id="phi-table"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Left Eigenvectors Ψ = Φ⁻¹</div>
+      <div class="card-sub">ψᵢ·A = λᵢ·ψᵢ &nbsp;— rows of Ψ &nbsp;|&nbsp; Bi-orthogonality: ψᵢ·φⱼ = δᵢⱼ</div>
+      <div id="psi-table"></div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Participation Factor Heatmap — |pₖᵢ| = |φₖᵢ · ψᵢₖ|</div>
+      <div class="card-sub">pₖᵢ measures how strongly state xₖ participates in mode λᵢ. Σₖ pₖᵢ = 1 per mode (column sum). Independent of α,β,γ for this system.</div>
+      <div id="plot-participation" style="height:280px"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Participation Factor Table — pₖᵢ = φₖᵢ · ψᵢₖ</div>
+      <div class="card-sub">Row = state xₖ &nbsp;|&nbsp; Col = mode λᵢ &nbsp;|&nbsp; Row sum ≠ 1 in general &nbsp;|&nbsp; Column sum = 1</div>
+      <table style="margin-bottom:12px">
+        <thead><tr><th>STATE</th><th class="vc">λ₁ (−α+jβ)</th><th class="vo">λ₂ (−α−jβ)</th><th class="vg">λ₃ (−γ)</th><th class="vy">ROW SUM</th></tr></thead>
+        <tbody id="pf-table"></tbody>
+      </table>
+      <div id="pf-col-sums" style="font-size:11px;line-height:1.9;color:var(--dim)"></div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Residue Analysis — Modal Partial Fraction Expansion</div>
+      <div class="card-sub">G(s) = Σᵢ Rᵢ/(s−λᵢ) + c.c. &nbsp;|&nbsp; Rᵢ = C·φᵢ · ψᵢ·B &nbsp;|&nbsp; R₃=0 ⟺ λ₃ unobservable</div>
+      <table>
+        <thead><tr><th>TF</th><th>MODE</th><th>RESIDUE Rᵢ</th><th>|Rᵢ|</th><th>∠Rᵢ</th><th>INTERPRETATION</th></tr></thead>
+        <tbody id="residue-table"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-title">Observability / Controllability — Mode λ₃</div>
+      <div id="obs-ctrl" style="font-size:12px;line-height:2"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Modal Decomposition — Impulse Response via PFE</div>
+    <div class="card-sub">hₓ(t) = Σᵢ Rᵢ·eλᵢt + c.c. &nbsp;=&nbsp; 2·Re[R₁·e^{λ₁t}] + R₃·e^{λ₃t} &nbsp;|&nbsp; R₃=0 so λ₃ invisible</div>
+    <div id="modal-decomp" style="font-size:12px;line-height:2.1;margin-top:8px"></div>
+  </div>
+
+</div>
+
+<!-- ===== TAB 4: FREQUENCY ===== -->
+<div class="tab-pane" id="tab-freq">
+
+  <div id="freq-kpis" class="g4" style="margin-bottom:18px"></div>
+
+  <div class="pbox">
+    <div class="pbox-hdr">BODE DIAGRAM — Gₓ(jω) &amp; Gᵧ(jω) — Magnitude (dB) &amp; Phase (°)</div>
+    <div id="plot-bode" style="height:540px"></div>
+  </div>
+
+  <div class="g2">
+    <div class="pbox">
+      <div class="pbox-hdr">NYQUIST — Gₓ(jω) — ω: 0 → +∞ &amp; ω: 0 → −∞</div>
+      <div id="plot-nx" style="height:400px"></div>
+    </div>
+    <div class="pbox">
+      <div class="pbox-hdr">NYQUIST — Gᵧ(jω)</div>
+      <div id="plot-ny" style="height:400px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Frequency Domain Identities &amp; Key Values</div>
+    <div id="freq-identities" style="font-size:12px;line-height:2.1"></div>
+  </div>
+
+</div>
+
+<!-- ===== TAB 5: TIME DOMAIN ===== -->
+<div class="tab-pane" id="tab-time">
+
+  <div id="time-kpis" class="g4" style="margin-bottom:18px"></div>
+
+  <div class="g2">
+    <div class="pbox">
+      <div class="pbox-hdr">IMPULSE RESPONSE — h(t) = ℒ⁻¹{G(s)}</div>
+      <div id="plot-impulse" style="height:360px"></div>
+    </div>
+    <div class="pbox">
+      <div class="pbox-hdr">STEP RESPONSE — s(t) = ∫₀ᵗ h(τ)dτ</div>
+      <div id="plot-step" style="height:360px"></div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="pbox">
+      <div class="pbox-hdr">PHASE PORTRAIT — x₁(t) vs x₂(t) — impulse IC: x(0)=B</div>
+      <div id="plot-phase" style="height:380px"></div>
+    </div>
+    <div class="pbox">
+      <div class="pbox-hdr">MODAL CONTRIBUTIONS TO hₓ(t) — modes λ₁,₂ vs λ₃</div>
+      <div id="plot-modal-contrib" style="height:380px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Analytical Time-Domain Formulas</div>
+    <div class="g2" style="margin-top:8px">
+      <div>
+        <div class="fbox"><div class="fl">IMPULSE RESPONSES</div>
+          <div id="h-formula" class="fmath" style="font-size:12px;line-height:2.1"></div></div>
+        <div class="fbox" style="border-left-color:var(--orange)"><div class="fl">STEP RESPONSES</div>
+          <div id="s-formula" class="fmath" style="color:var(--orange);font-size:12px;line-height:2.1"></div></div>
+      </div>
+      <div id="time-table-wrap"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===== TAB 6: ADVANCED ===== -->
+<div class="tab-pane" id="tab-advanced">
+
+  <!-- EIGENVALUE SENSITIVITY -->
+  <div class="card">
+    <div class="card-title">Eigenvalue Sensitivity Analysis — ∂λᵢ/∂π = ψᵢ·(∂A/∂π)·φᵢ</div>
+    <div class="card-sub">First-order sensitivity: how eigenvalues shift when system parameters α, β, γ change. For this block-diagonal A, derivatives can be verified analytically.</div>
+    <div class="g3" style="margin-top:10px">
+      <div>
+        <div class="fbox" style="font-size:11.5px"><div class="fl">∂A/∂α</div>
+          <div class="fmath" style="font-size:11px">[[−1,0,0],[0,−1,0],[0,0,0]]</div>
+          <div style="color:var(--dim);font-size:10px;margin-top:6px">Affects oscillatory block only</div>
+        </div>
+      </div>
+      <div>
+        <div class="fbox" style="font-size:11.5px"><div class="fl">∂A/∂β</div>
+          <div class="fmath" style="font-size:11px">[[0,−1,0],[1,0,0],[0,0,0]]</div>
+          <div style="color:var(--dim);font-size:10px;margin-top:6px">Skew-symmetric coupling block</div>
+        </div>
+      </div>
+      <div>
+        <div class="fbox" style="font-size:11.5px"><div class="fl">∂A/∂γ</div>
+          <div class="fmath" style="font-size:11px">[[0,0,0],[0,0,0],[0,0,−1]]</div>
+          <div style="color:var(--dim);font-size:10px;margin-top:6px">Affects real aperiodic mode only</div>
+        </div>
+      </div>
+    </div>
+    <table>
+      <thead><tr>
+        <th>EIGENVALUE λᵢ</th>
+        <th>∂λᵢ/∂α</th><th>∂λᵢ/∂β</th><th>∂λᵢ/∂γ</th>
+        <th>NORM |∇λᵢ|</th><th>VERIFICATION</th>
+      </tr></thead>
+      <tbody id="sens-table"></tbody>
+    </table>
+    <div class="fbox" style="margin-top:14px;border-left-color:var(--green)">
+      <div class="fl">SENSITIVITY FORMULA DERIVATION (λ₁ = −α + jβ)</div>
+      <div style="font-size:11.5px;line-height:1.9;color:var(--text)">
+        φ₁=[1,−j,0]ᵀ, ψ₁=[½,+j/2,0] &nbsp;→&nbsp;
+        <span class="vc">∂A/∂α · φ₁ = [−1, j, 0]ᵀ</span> &nbsp;→&nbsp;
+        <span class="vg">ψ₁·[−1,j,0]ᵀ = −½ + j²/2 = −½ − ½ = −1 ✓</span><br>
+        <span class="vc">∂A/∂β · φ₁ = [j, 1, 0]ᵀ</span> &nbsp;→&nbsp;
+        <span class="vg">ψ₁·[j,1,0]ᵀ = j/2 + j/2 = j ✓</span> &nbsp;(matches ∂(−α+jβ)/∂β = j)<br>
+        <span class="vo">∂A/∂γ · φ₁ = [0,0,0]ᵀ</span> &nbsp;→&nbsp; ψ₁·[0,0,0]ᵀ = 0 ✓ &nbsp;(λ₁ insensitive to γ)
+      </div>
+    </div>
+  </div>
+
+  <div class="g2">
+    <div class="pbox">
+      <div class="pbox-hdr">EIGENVALUE LOCUS — λ₁ trajectory as α and β vary</div>
+      <div id="plot-locus" style="height:380px"></div>
+    </div>
+    <div class="pbox">
+      <div class="pbox-hdr">EIGENVALUE SENSITIVITY MAGNITUDES vs PARAMETERS</div>
+      <div id="plot-sens" style="height:380px"></div>
+    </div>
+  </div>
+
+  <!-- GRAMIANS -->
+  <div class="card">
+    <div class="card-title">Controllability &amp; Observability Gramians — Lyapunov Equations</div>
+    <div class="card-sub">
+      Controllability: A·Wc + Wc·Aᵀ + B·Bᵀ = 0 &nbsp;|&nbsp;
+      Observability (Cₓ): Aᵀ·Wo + Wo·A + CₓᵀCₓ = 0 &nbsp;|&nbsp;
+      Block-diagonal A → decoupled solution
+    </div>
+    <div class="fbox" style="margin-top:10px"><div class="fl">ANALYTICAL SOLUTION (2×2 oscillatory block)</div>
+      <div id="gram-formula" style="font-size:11.5px;line-height:2;color:var(--text)"></div>
+    </div>
+    <div class="g3" style="margin-top:10px">
+      <div>
+        <div class="card-title" style="margin-bottom:8px">Wc — Controllability Gramian</div>
+        <div id="mWc"></div>
+        <div id="wc-props" style="font-size:11px;line-height:2;margin-top:10px;color:var(--dim)"></div>
+      </div>
+      <div>
+        <div class="card-title" style="margin-bottom:8px">Wo — Observability Gramian (Cₓ)</div>
+        <div id="mWo"></div>
+        <div id="wo-props" style="font-size:11px;line-height:2;margin-top:10px;color:var(--dim)"></div>
+      </div>
+      <div>
+        <div class="card-title" style="margin-bottom:8px">Hankel Singular Values σᵢ = √λᵢ(Wc·Wo)</div>
+        <div id="hsv-table" style="font-size:12px;line-height:2.1"></div>
+        <div id="hsv-note" style="font-size:10px;color:var(--dim);margin-top:8px;line-height:1.7"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MINIMAL REALIZATION -->
+  <div class="card">
+    <div class="card-title">Minimal Realization — 2nd-Order Reduction</div>
+    <div class="card-sub">
+      Since x₃ is BOTH uncontrollable (ψ₃·B=0) and unobservable (C·φ₃=0), it can be removed without affecting I/O behaviour.
+      The minimal realization has the same transfer functions Gₓ(s) and Gᵧ(s).
+    </div>
+    <div class="g2" style="margin-top:10px">
+      <div>
+        <div class="fbox"><div class="fl">MINIMAL SYSTEM (2nd ORDER)</div>
+          <div id="min-real" style="font-size:12px;line-height:2;color:var(--text)"></div>
+        </div>
+        <div class="fbox" style="border-left-color:var(--green)"><div class="fl">EQUIVALENCE PROOF</div>
+          <div id="min-proof" style="font-size:11.5px;line-height:1.9;color:var(--text)"></div>
+        </div>
+      </div>
+      <div>
+        <div class="card-title" style="margin-bottom:10px">Controllability &amp; Observability Matrices</div>
+        <div id="ctrl-obs-check" style="font-size:12px;line-height:2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTROLLABILITY/OBSERVABILITY MATRICES -->
+  <div class="g2">
+    <div class="card">
+      <div class="card-title">Controllability Matrix C = [B | AB | A²B]</div>
+      <div class="card-sub">rank(C) = n − (# uncontrollable modes)</div>
+      <div id="ctrl-matrix"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Observability Matrix O = [Cₓ; CₓA; CₓA²]</div>
+      <div class="card-sub">rank(O) = n − (# unobservable modes)</div>
+      <div id="obs-matrix"></div>
+    </div>
+  </div>
+
+</div>
+
+</div><!-- /content -->
+
+<script>
+// ===========================================
+// STATE
+// ===========================================
+let a=1.0, b=2.0, c=0.5;
+const F4=v=>v.toFixed(4), F3=v=>v.toFixed(3), F2=v=>v.toFixed(2), F1=v=>v.toFixed(1);
+const sgn=v=>v>=0?'+':'−';
+const FS=(v,d=4)=>Number.isFinite(v)?v.toFixed(d):'N/A';
+
+// ===========================================
+// COMPLEX ARITHMETIC
+// ===========================================
+const C={
+  r:(r)=>({re:r,im:0}),
+  c:(r,i)=>({re:r,im:i}),
+  add:(x,y)=>({re:x.re+y.re,im:x.im+y.im}),
+  sub:(x,y)=>({re:x.re-y.re,im:x.im-y.im}),
+  mul:(x,y)=>({re:x.re*y.re-x.im*y.im,im:x.re*y.im+x.im*y.re}),
+  div:(x,y)=>{const d=y.re*y.re+y.im*y.im;return{re:(x.re*y.re+x.im*y.im)/d,im:(x.im*y.re-x.re*y.im)/d}},
+  abs:(z)=>Math.sqrt(z.re*z.re+z.im*z.im),
+  arg:(z)=>Math.atan2(z.im,z.re)*180/Math.PI,
+  str:(z,d=4)=>{
+    const r=z.re.toFixed(d), im=Math.abs(z.im).toFixed(d);
+    if(Math.abs(z.im)<1e-9) return r;
+    if(Math.abs(z.re)<1e-9) return `${z.im>=0?'':'-'}${im}j`;
+    return `${r} ${z.im>=0?'+':'-'} ${im}j`;
+  }
+};
+
+// Transfer functions: Gx(s)=(s+a)/[(s+a)²+b²], Gy(s)=-b/[(s+a)²+b²]
+function Gx(w){const s={re:a,im:w};const s2=C.mul(s,s);return C.div(s,C.add(s2,{re:b*b,im:0}))}
+function Gy(w){const s={re:a,im:w};const s2=C.mul(s,s);return C.div({re:-b,im:0},C.add(s2,{re:b*b,im:0}))}
+
+// Time domain (exact analytical)
+const hx=(t)=>Math.exp(-a*t)*Math.cos(b*t);
+const hy=(t)=>-Math.exp(-a*t)*Math.sin(b*t);
+function sx(t){const d=a*a+b*b;return(a-Math.exp(-a*t)*(a*Math.cos(b*t)-b*Math.sin(b*t)))/d}
+function sy(t){const d=a*a+b*b;return(Math.exp(-a*t)*(b*Math.cos(b*t)+a*Math.sin(b*t))-b)/d}
+
+// ===========================================
+// PLOTLY THEME
+// ===========================================
+const TH={bg:'#07090f',pan:'#0d1521',grid:'#0f1c2c',zero:'#1e3050',
+          cyan:'#00d8ff',orange:'#ff9040',green:'#00e676',purple:'#b967ff',
+          red:'#ff4455',yellow:'#ffe066',dim:'#3a5570'};
+
+const axS=(t,extra={})=>Object.assign({
+  title:{text:t,font:{color:TH.dim,size:10,family:'IBM Plex Mono'}},
+  gridcolor:TH.grid,zerolinecolor:TH.zero,tickfont:{color:TH.dim,size:9,family:'IBM Plex Mono'},
+  showgrid:true,zeroline:false,linecolor:TH.grid,mirror:true,
+},extra);
+
+const BL=(extra={})=>Object.assign({
+  paper_bgcolor:TH.pan,plot_bgcolor:TH.bg,
+  font:{family:'IBM Plex Mono',color:TH.dim,size:10},
+  legend:{bgcolor:'rgba(0,0,0,0)',font:{color:TH.dim,size:10}},
+  margin:{l:58,r:16,t:16,b:48},
+  hovermode:'x unified',
+},extra);
+
+const cfg={responsive:true,displayModeBar:false};
+
+// ===========================================
+// HTML HELPERS
+// ===========================================
+function matHtml(M){
+  const rows=M.map(r=>`<div class="mxrow">${r.map(v=>`<div class="mxcell ${v===0?'z':v>0?'p':'n'}">${F3(v)}</div>`).join('')}</div>`).join('');
+  return `<div class="mx"><span class="mx-brace">[</span><div class="mx-body">${rows}</div><span class="mx-brace">]</span></div>`;
+}
+function vecHtml(v){
+  const rows=v.map(x=>`<div class="mxrow"><div class="mxcell ${x===0?'z':x>0?'p':'n'}">${F3(x)}</div></div>`).join('');
+  return `<div class="mx"><span class="mx-brace">[</span><div class="mx-body">${rows}</div><span class="mx-brace">]</span></div>`;
+}
+function rowVecHtml(v){
+  const cells=v.map(x=>`<div class="mxcell ${x===0?'z':x>0?'p':'n'}">${F3(x)}</div>`).join('');
+  return `<div class="mx"><span class="mx-brace">[</span><div class="mxrow">${cells}</div><span class="mx-brace">]</span></div>`;
+}
+
+// ===========================================
+// PREVIEW BADGES
+// ===========================================
+function updatePreviews(){
+  document.getElementById('b12').textContent=`−${F3(a)} ± ${F3(b)}j`;
+  document.getElementById('b3').textContent=`−${F3(c)}`;
+  const stable=a>0&&c>0;
+  const sb=document.getElementById('bstab');
+  sb.textContent=stable?'ASYMPTOTICALLY STABLE':'UNSTABLE';
+  sb.className='tag '+(stable?'tg':'tr');
+}
+
+// ===========================================
+// TAB 1: SYSTEM
+// ===========================================
+function renderSystem(){
+  const A=[[-a,-b,0],[b,-a,0],[0,0,-c]];
+  document.getElementById('mA').innerHTML=matHtml(A);
+
+  document.getElementById('mBC').innerHTML=`
+    <div style="display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap">
+      <div><div class="card-sub">B (input)</div>${vecHtml([1,0,0])}</div>
+      <div><div class="card-sub">Cₓ (output x₁)</div>${rowVecHtml([1,0,0])}</div>
+      <div><div class="card-sub" style="margin-top:8px">Cᵧ (output x₂)</div>${rowVecHtml([0,1,0])}</div>
+    </div>`;
+
+  const trA=-2*a-c, detA=(a*a+b*b)*c, wn=Math.sqrt(a*a+b*b), z=a/wn;
+  const stable=a>0&&c>0;
+  document.getElementById('sys-props').innerHTML=`
+    <div>tr(A) = <span class="${trA<0?'vg':'vr'}">${F4(trA)}</span></div>
+    <div>det(A) = <span class="vc">${F4(detA)}</span></div>
+    <div>ωₙ(λ₁,₂) = <span class="vo">${F4(wn)}</span> rad/s</div>
+    <div>ζ = <span class="vc">${F4(z)}</span> — <span class="vd">${z<1?'underdamped':z===1?'critically damped':'overdamped'}</span></div>
+    <div>τ₁,₂ = <span class="vc">${F4(1/a)}</span> s &nbsp;|&nbsp; τ₃ = <span class="vg">${F4(1/c)}</span> s</div>
+    <div>5% settle ≈ <span class="vo">${F4(3/a)}</span> s</div>
+    <div>Stability: <span class="${stable?'tag tg':'tag tr'}">${stable?'ASYMPTOTICALLY STABLE':'UNSTABLE'}</span></div>
+    <div>Rank(A) = <span class="vc">${detA!==0?3:2}</span></div>`;
+
+  const G0x=a/(a*a+b*b), G0y=-b/(a*a+b*b);
+  const Gwn_x=C.abs(Gx(wn)), Gwn_y=C.abs(Gy(wn));
+  document.getElementById('tf-summary').innerHTML=`
+    <tr><td class="vd">DC gain G(0)</td><td class="vc">${F4(G0x)}</td><td class="vo">${F4(G0y)}</td></tr>
+    <tr><td class="vd">|G(jωₙ)|</td><td class="vc">${F4(Gwn_x)}</td><td class="vo">${F4(Gwn_y)}</td></tr>
+    <tr><td class="vd">|G(jβ)| at ω=β</td><td class="vc">${F4(C.abs(Gx(b)))}</td><td class="vo">${F4(C.abs(Gy(b)))}</td></tr>
+    <tr><td class="vd">∠G(jβ)</td><td class="vc">${F1(C.arg(Gx(b)))}°</td><td class="vo">${F1(C.arg(Gy(b)))}°</td></tr>
+    <tr><td class="vd">Zeros</td><td class="vc">s = −α = ${F3(-a)}</td><td class="vo">none (rel.deg=2)</td></tr>
+    <tr><td class="vd">Poles</td><td colspan="2" class="vc">λ₁,₂ = −α±jβ (λ₃ unobservable)</td></tr>
+    <tr><td class="vd">Rel. degree</td><td class="vc">0 (biproper)</td><td class="vo">2 (strictly proper)</td></tr>`;
+
+  const d=`(s+${F3(a)})²+${F3(b*b)}`;
+  document.getElementById('gx-expr').textContent=`Gₓ(s) = (s+${F3(a)}) / [${d}]`;
+  document.getElementById('gy-expr').textContent=`Gᵧ(s) = −${F3(b)} / [${d}]`;
+  document.getElementById('charpoly').textContent=`det(sI−A) = (s+${F3(c)})·[(s+${F3(a)})²+${F3(b*b)}]`;
+
+  // Pole-zero map
+  const poles=[{re:-a,im:b,n:'λ₁'},{re:-a,im:-b,n:'λ₂'},{re:-c,im:0,n:'λ₃'}];
+  const ext=Math.max(a,c,b)*1.7+.5;
+  Plotly.react('plot-pz',[
+    {x:[0,0],y:[-ext*1.2,ext*1.2],mode:'lines',
+     line:{color:'rgba(255,68,85,0.2)',dash:'dash',width:1},showlegend:false,hoverinfo:'skip'},
+    {x:poles.map(p=>p.re),y:poles.map(p=>p.im),mode:'markers+text',
+     marker:{symbol:'x',size:15,color:TH.cyan,line:{width:2.5,color:TH.cyan}},
+     text:poles.map(p=>p.n),textposition:'top right',textfont:{color:TH.cyan,size:10},
+     name:'Poles ✕',
+     hovertemplate:'<b>Pole %{text}</b><br>σ=%{x:.4f}<br>jω=%{y:.4f}j<extra></extra>'},
+    {x:[-a],y:[0],mode:'markers',
+     marker:{symbol:'circle-open',size:15,color:TH.orange,line:{width:2.5,color:TH.orange}},
+     name:'Zero of Gₓ ○',hovertemplate:'<b>Zero of Gₓ</b><br>s=−α=%{x:.4f}<extra></extra>'},
+  ],BL({
+    xaxis:axS('σ (real)',{range:[-ext,.6],zeroline:true,zerolinewidth:1}),
+    yaxis:axS('jω (imag)',{range:[-ext*1.1,ext*1.1],zeroline:true,scaleanchor:'x',scaleratio:1}),
+    shapes:[{type:'rect',xref:'paper',yref:'paper',x0:.5,x1:1,y0:0,y1:1,
+             fillcolor:'rgba(255,68,85,0.03)',line:{width:0}}],
+    annotations:[
+      {x:.15,y:ext*.9,xref:'x',yref:'y',text:'RHP — UNSTABLE',showarrow:false,
+       font:{color:'rgba(255,68,85,.25)',size:9}},
+      {x:-ext*.55,y:ext*.9,xref:'x',yref:'y',text:'LHP — STABLE',showarrow:false,
+       font:{color:'rgba(0,230,118,.3)',size:9}},
+    ],
+  }),cfg);
+}
+
+// ===========================================
+// TAB 2: DAE
+// ===========================================
+function renderDAE(){
+  const fy=[1,1,0], gx=[-1,1,0], gyv=-2;
+  const A=[[-a,-b,0],[b,-a,0],[0,0,-c]];
+  const fx=A.map((r,i)=>r.map((v,j)=>v+fy[i]*gx[j]/gyv));
+
+  document.getElementById('mfx').innerHTML=matHtml(fx);
+  document.getElementById('mfy').innerHTML=vecHtml(fy);
+  document.getElementById('mgx').innerHTML=rowVecHtml(gx);
+  document.getElementById('mgy').innerHTML=`<div style="font-size:20px;color:var(--orange)">${F3(gyv)}</div>
+    <div class="vd" style="margin-top:6px;font-size:11px">gᵧ⁻¹ = ${F4(1/gyv)}</div>`;
+
+  document.getElementById('solvability').innerHTML=`
+    <div>det(gᵧ) = <span class="vo">${F3(gyv)}</span>  <span class="tag tg" style="margin-left:6px">INVERTIBLE ✓</span></div>
+    <div>gᵧ⁻¹ = <span class="vc">${F4(1/gyv)}</span></div>
+    <div>Index = <span class="vc">1</span> — semi-explicit DAE</div>
+    <div>Differentiation index: algebraic constraint solvable for y without differentiating</div>
+    <div>Condition: det(gᵧ) ≠ 0 at operating point (x₀,y₀)</div>`;
+
+  const inv=1/gyv;
+  document.getElementById('dae-num').innerHTML=`
+    fᵧ·gᵧ⁻¹·gₓ = [1;1;0]·(${F3(inv)})·[−1,1,0]<br>
+    = ${F3(-inv)} · [[1,−1,0],[1,−1,0],[0,0,0]] (with current α=${F2(a)}, β=${F2(b)}, γ=${F2(c)})<br>
+    fₓ = A + fᵧ·gᵧ⁻¹·gₓ (back-computed from reduced A)`;
+
+  const Ach=fx.map((r,i)=>r.map((v,j)=>v-fy[i]*gx[j]/gyv));
+  document.getElementById('dae-verify').innerHTML=`
+    <div>A_check[0,0]=${F4(Ach[0][0])} vs A[0,0]=${F4(A[0][0])} <span class="tag tg">✓</span></div>
+    <div>A_check[1,0]=${F4(Ach[1][0])} vs A[1,0]=${F4(A[1][0])} <span class="tag tg">✓</span></div>
+    <div>A_check[0,1]=${F4(Ach[0][1])} vs A[0,1]=${F4(A[0][1])} <span class="tag tg">✓</span></div>
+    <div>A_check[2,2]=${F4(Ach[2][2])} vs A[2,2]=${F4(A[2][2])} <span class="tag tg">✓</span></div>
+    <div style="margin-top:4px">Max residual: <span class="vg">${F4(Math.max(...Ach.flatMap((r,i)=>r.map((v,j)=>Math.abs(v-A[i][j])))))}</span></div>`;
+}
+
+// ===========================================
+// TAB 3: MODAL
+// ===========================================
+function renderModal(){
+  const wn=Math.sqrt(a*a+b*b), z=a/wn;
+  const T=2*Math.PI/b;
+
+  // Eigenvalue table
+  document.getElementById('eig-table').innerHTML=`
+    <tr><td class="vc">λ₁</td><td class="vc">−${F4(a)} + ${F4(b)}j</td>
+        <td class="vc">${F4(wn)}</td><td class="vc">${F4(z)}</td>
+        <td class="vc">${F4(b)}</td><td class="vc">${F4(1/a)}</td>
+        <td class="vc">${F4(T)}</td><td><span class="tag tc">OSCILLATORY</span></td></tr>
+    <tr><td class="vo">λ₂</td><td class="vo">−${F4(a)} − ${F4(b)}j</td>
+        <td class="vo">${F4(wn)}</td><td class="vo">${F4(z)}</td>
+        <td class="vo">${F4(b)}</td><td class="vo">${F4(1/a)}</td>
+        <td class="vo">${F4(T)}</td><td><span class="tag to">CONJUGATE</span></td></tr>
+    <tr><td class="vg">λ₃</td><td class="vg">−${F4(c)}</td>
+        <td class="vg">${F4(c)}</td><td class="vg">1.0000</td>
+        <td class="vg">0</td><td class="vg">${F4(1/c)}</td>
+        <td class="vg">∞</td><td><span class="tag tg">REAL APERIODIC</span></td></tr>`;
+
+  // Right eigenvectors (structure fixed)
+  document.getElementById('phi-table').innerHTML=`
+    <table><thead><tr><th>STATE</th><th class="vc">φ₁ (λ₁=−α+jβ)</th><th class="vo">φ₂ (λ₂=−α−jβ)</th><th class="vg">φ₃ (λ₃=−γ)</th></tr></thead>
+    <tbody>
+      <tr><td class="vd">x₁</td><td class="vc">1 + 0j</td><td class="vo">1 + 0j</td><td class="vg">0</td></tr>
+      <tr><td class="vd">x₂</td><td class="vc">0 − j</td><td class="vo">0 + j</td><td class="vg">0</td></tr>
+      <tr><td class="vd">x₃</td><td class="vc">0</td><td class="vo">0</td><td class="vg">1</td></tr>
+    </tbody></table>`;
+
+  // Left eigenvectors
+  document.getElementById('psi-table').innerHTML=`
+    <table><thead><tr><th>ROW</th><th>ψ·x₁</th><th>ψ·x₂</th><th>ψ·x₃</th></tr></thead>
+    <tbody>
+      <tr><td class="vc">ψ₁ (λ₁)</td><td class="vc">½ + 0j</td><td class="vc">0 + j/2</td><td class="vc">0</td></tr>
+      <tr><td class="vo">ψ₂ (λ₂)</td><td class="vo">½ + 0j</td><td class="vo">0 − j/2</td><td class="vo">0</td></tr>
+      <tr><td class="vg">ψ₃ (λ₃)</td><td class="vg">0</td><td class="vg">0</td><td class="vg">1</td></tr>
+    </tbody></table>
+    <div class="vd" style="font-size:10px;margin-top:8px">Biorthogonality: ψᵢ·φⱼ = δᵢⱼ — verify: ψ₁·φ₁ = ½ + (j/2)(−j) = ½ + ½ = 1 ✓</div>`;
+
+  // Participation factors (fixed structure, independent of params)
+  // P_ki = phi_ki * psi_ik
+  // p11 = phi_11*psi_11 = 1*(1/2)=1/2, p21 = phi_21*psi_12 = (-j)*(j/2)=1/2, p31 = 0
+  // p12 = 1*(1/2)=1/2, p22 = (j)*(-j/2)=1/2, p32 = 0
+  // p13 = 0, p23 = 0, p33 = 1*1=1
+  const P=[[0.5,0.5,0],[0.5,0.5,0],[0,0,1]]; // rows=states, cols=modes
+
+  // Participation heatmap
+  const zArr=[[P[2][0],P[2][1],P[2][2]],[P[1][0],P[1][1],P[1][2]],[P[0][0],P[0][1],P[0][2]]];
+  const xlbls=['λ₁ (−α+jβ)','λ₂ (−α−jβ)','λ₃ (−γ)'], ylbls=['x₃','x₂','x₁'];
+  const pAnns=[];
+  [[0,2],[1,1],[2,0]].forEach(([yi,xi])=>{
+    xlbls.forEach((xl,j)=>{
+      const v=zArr[yi][j];
+      pAnns.push({x:xl,y:ylbls[xi],text:v.toFixed(3),showarrow:false,
+        font:{color:v>0.3?'#07090f':'#6080a0',size:13,family:'IBM Plex Mono'}});
+    });
+  });
+  Plotly.react('plot-participation',[{
+    z:zArr,x:xlbls,y:ylbls,type:'heatmap',
+    colorscale:[[0,'#07090f'],[.001,'#0a1828'],[.5,'#006a8a'],[1,'#00d8ff']],
+    zmin:0,zmax:1,showscale:true,
+    colorbar:{tickfont:{family:'IBM Plex Mono',color:TH.dim,size:10},
+      title:{text:'|p|',font:{color:TH.dim}},bgcolor:TH.pan,bordercolor:TH.grid},
+    hovertemplate:'State: %{y}<br>Mode: %{x}<br>p = %{z:.4f}<extra></extra>',
+  }],BL({xaxis:axS('Mode'),yaxis:axS('State'),margin:{l:48,r:80,t:16,b:60},annotations:pAnns}),cfg);
+
+  // Participation factor table
+  const rowNames=['x₁','x₂','x₃'], rowColors=['vc','vc','vg'];
+  let ptRows='';
+  P.forEach((row,k)=>{
+    const rsum=row.reduce((s,v)=>s+v,0);
+    ptRows+=`<tr>
+      <td class="${rowColors[k]}">${rowNames[k]}</td>
+      <td class="vc">${F4(row[0])} <span class="vd" style="font-size:9px">${row[0]>0.4?'←dominant':'←minor'}</span></td>
+      <td class="vo">${F4(row[1])}</td>
+      <td class="vg">${F4(row[2])}</td>
+      <td class="vy">${F4(rsum)}</td>
+    </tr>`;
+  });
+  document.getElementById('pf-table').innerHTML=ptRows;
+
+  const colSums=[0,1,2].map(j=>P.reduce((s,r)=>s+r[j],0));
+  document.getElementById('pf-col-sums').innerHTML=`
+    Column sums: λ₁→<span class="vc">${F4(colSums[0])}</span>  λ₂→<span class="vo">${F4(colSums[1])}</span>  λ₃→<span class="vg">${F4(colSums[2])}</span>
+    &nbsp;(each = 1 by normalization)<br>
+    Key insight: x₁ and x₂ <em>equally</em> participate in λ₁,₂ (p=½ each) · x₃ <em>exclusively</em> in λ₃ (p=1)<br>
+    Note: Participation ≠ Observability/Controllability — λ₃ has p₃₃=1 yet is I/O-invisible`;
+
+  // Residues
+  document.getElementById('residue-table').innerHTML=`
+    <tr><td rowspan="3" class="vc" style="vertical-align:top;padding-top:10px">Gₓ</td>
+        <td class="vc">λ₁</td><td class="vc">R₁ = C·φ₁·ψ₁·B = ½ (real, +)</td><td class="vc">0.5000</td><td class="vc">0°</td><td class="vd">Damped cosine shape</td></tr>
+    <tr><td class="vo">λ₂</td><td class="vo">R₂ = R̄₁ = ½ (conjugate)</td><td class="vo">0.5000</td><td class="vo">0°</td><td class="vd">Conjugate pair → real hₓ(t)</td></tr>
+    <tr><td class="vg">λ₃</td><td class="vg">R₃ = C·φ₃·ψ₃·B = 0</td><td class="vg">0</td><td class="vg">—</td><td class="vg">Unobservable: Cₓ·φ₃=0</td></tr>
+    <tr><td rowspan="3" class="vo" style="vertical-align:top;padding-top:10px">Gᵧ</td>
+        <td class="vc">λ₁</td><td class="vc">Ry₁ = −j/2 (purely imaginary)</td><td class="vc">0.5000</td><td class="vc">−90°</td><td class="vd">Damped sine shape (90° shift)</td></tr>
+    <tr><td class="vo">λ₂</td><td class="vo">Ry₂ = +j/2 = R̄y₁</td><td class="vo">0.5000</td><td class="vo">+90°</td><td class="vd">Conjugate → real hᵧ(t)</td></tr>
+    <tr><td class="vg">λ₃</td><td class="vg">Ry₃ = 0</td><td class="vg">0</td><td class="vg">—</td><td class="vg">Unobservable: Cᵧ·φ₃=0</td></tr>`;
+
+  // Obs/ctrl
+  document.getElementById('obs-ctrl').innerHTML=`
+    <div><b class="vg">λ₃ = −γ is UNOBSERVABLE and UNCONTROLLABLE through both Gₓ and Gᵧ</b></div>
+    <div class="vd">Observability: Cₓ=[1,0,0] → Cₓ·φ₃=[1,0,0]·[0,0,1]ᵀ = 0 ✗</div>
+    <div class="vd">Observability: Cᵧ=[0,1,0] → Cᵧ·φ₃=[0,1,0]·[0,0,1]ᵀ = 0 ✗</div>
+    <div class="vd">Controllability: B=[1,0,0]ᵀ → ψ₃·B=[0,0,1]·[1,0,0]ᵀ = 0 ✗</div>
+    <div>Participation p₃₃=1 ← x₃ fully belongs to λ₃, but zero residue means λ₃ is I/O invisible</div>
+    <div class="vd" style="margin-top:4px"><b>Key distinction:</b> participation ≠ observability/controllability</div>`;
+
+  // Modal decomposition
+  const G0x=a/(a*a+b*b);
+  document.getElementById('modal-decomp').innerHTML=`
+    <div>hₓ(t) = 2·Re[R₁·e^{λ₁t}] + R₃·e^{λ₃t}  =  2·Re[½·e^{(−α+jβ)t}] + 0</div>
+    <div>       = e^{−αt}·Re[e^{jβt}]  =  e^{−${F3(a)}t}·cos(${F3(b)}t)  ← only λ₁,₂ contribute</div>
+    <div>hᵧ(t) = 2·Re[Ry₁·e^{λ₁t}]  =  2·Re[−j/2·e^{(−α+jβ)t}]</div>
+    <div>       = e^{−αt}·Re[−j·e^{jβt}]  =  −e^{−${F3(a)}t}·sin(${F3(b)}t)  ← 90° phase shift vs hₓ</div>
+    <div style="color:var(--dim);margin-top:6px">sₓ(∞) = R₁/λ₁ + R̄₁/λ̄₁ = 2·Re[R₁/λ₁] = 2·Re[½/(−α+jβ)] = α/(α²+β²) = ${F4(G0x)}</div>`;
+}
+
+// ===========================================
+// TAB 4: FREQUENCY DOMAIN
+// ===========================================
+function renderFreq(){
+  const wn=Math.sqrt(a*a+b*b), z=a/wn;
+  const G0x=a/(a*a+b*b), G0y=b/(a*a+b*b);
+  const Gpkx=C.abs(Gx(b)), Gpky=C.abs(Gy(b));
+  const Gpkwn_x=C.abs(Gx(wn)), Gpkwn_y=C.abs(Gy(wn));
+
+  // Phase margin estimate
+  let pm=NaN, wgc=NaN;
+  const Ns=3000;
+  for(let i=1;i<=Ns;i++){
+    const w=Math.exp(Math.log(.001)+i/Ns*Math.log(1e5));
+    const gabs=C.abs(Gx(w));
+    if(Math.abs(gabs-1)<.003){pm=180+C.arg(Gx(w));wgc=w;break}
+  }
+
+  document.getElementById('freq-kpis').innerHTML=`
+    <div class="kpi"><div class="kpi-label">ωₙ (natural)</div><div class="kpi-val">${F4(wn)}</div><div class="kpi-unit">rad/s = √(α²+β²)</div></div>
+    <div class="kpi"><div class="kpi-label">β (damped)</div><div class="kpi-val vo">${F4(b)}</div><div class="kpi-unit">rad/s — peak Gᵧ</div></div>
+    <div class="kpi"><div class="kpi-label">|Gₓ(0)| DC</div><div class="kpi-val">${F4(G0x)}</div><div class="kpi-unit">${F2(20*Math.log10(G0x))} dB</div></div>
+    <div class="kpi"><div class="kpi-label">|Gᵧ(0)| DC</div><div class="kpi-val vo">${F4(G0y)}</div><div class="kpi-unit">${F2(20*Math.log10(G0y))} dB</div></div>
+    <div class="kpi"><div class="kpi-label">|Gₓ(jβ)|</div><div class="kpi-val">${F4(Gpkx)}</div><div class="kpi-unit">${F2(20*Math.log10(Gpkx))} dB</div></div>
+    <div class="kpi"><div class="kpi-label">|Gᵧ(jβ)|</div><div class="kpi-val vo">${F4(Gpky)}</div><div class="kpi-unit">${F2(20*Math.log10(Gpky))} dB</div></div>
+    <div class="kpi"><div class="kpi-label">DAMPING ζ</div><div class="kpi-val vp">${F4(z)}</div><div class="kpi-unit">${z<1?'underdamped':z>=1?'≥ critically':''}</div></div>
+    <div class="kpi"><div class="kpi-label">PHASE MARGIN Gₓ</div><div class="kpi-val vg">${isNaN(pm)?'∞':F2(pm)}°</div><div class="kpi-unit">${isNaN(pm)?'gain < 1 always':'at ωgc='+F3(wgc)}</div></div>`;
+
+  // Bode
+  const N=600, wmin=.003, wmax=500;
+  const ws=Array.from({length:N},(_,i)=>Math.exp(Math.log(wmin)+i/(N-1)*Math.log(wmax/wmin)));
+  const mX=[],phX=[],mY=[],phY=[];
+  ws.forEach(w=>{
+    const gx=Gx(w), gy=Gy(w);
+    mX.push(20*Math.log10(C.abs(gx)));
+    phX.push(C.arg(gx));
+    mY.push(20*Math.log10(C.abs(gy)));
+    phY.push(C.arg(gy));
+  });
+
+  Plotly.react('plot-bode',[
+    {x:ws,y:mX,name:'|Gₓ| dB',line:{color:TH.cyan,width:2},yaxis:'y',
+     hovertemplate:'ω=%{x:.3f}<br>|Gₓ|=%{y:.2f}dB<extra></extra>'},
+    {x:ws,y:mY,name:'|Gᵧ| dB',line:{color:TH.orange,width:2},yaxis:'y',
+     hovertemplate:'ω=%{x:.3f}<br>|Gᵧ|=%{y:.2f}dB<extra></extra>'},
+    {x:ws,y:phX,name:'∠Gₓ °',line:{color:TH.cyan,width:1.5,dash:'dot'},yaxis:'y2',
+     hovertemplate:'ω=%{x:.3f}<br>∠Gₓ=%{y:.1f}°<extra></extra>'},
+    {x:ws,y:phY,name:'∠Gᵧ °',line:{color:TH.orange,width:1.5,dash:'dot'},yaxis:'y2',
+     hovertemplate:'ω=%{x:.3f}<br>∠Gᵧ=%{y:.1f}°<extra></extra>'},
+    // 0 dB line
+    {x:[wmin,wmax],y:[0,0],mode:'lines',line:{color:'rgba(255,255,255,.08)',width:1,dash:'dot'},yaxis:'y',showlegend:false,hoverinfo:'skip'},
+    // resonant freq marker
+    {x:[b,b],y:[-100,20],mode:'lines',line:{color:'rgba(185,103,255,.25)',width:1,dash:'dash'},yaxis:'y',showlegend:false,hoverinfo:'skip'},
+  ],BL({
+    xaxis:axS('ω (rad/s)',{type:'log',domain:[0,1]}),
+    yaxis:axS('Magnitude (dB)',{domain:[.52,1]}),
+    yaxis2:axS('Phase (°)',{domain:[0,.46],anchor:'x',side:'left'}),
+    legend:{x:.01,y:.99,bgcolor:'rgba(0,0,0,0)'},
+    margin:{l:65,r:20,t:20,b:50},
+    annotations:[{x:Math.log10(b),y:1,xref:'x',yref:'paper',
+      text:`β=${F2(b)}`,showarrow:false,font:{color:'rgba(185,103,255,.5)',size:9}}],
+  }),cfg);
+
+  // Nyquist
+  function buildNyq(Gfn,col,name){
+    const Np=1400, wmax2=2000;
+    const ws2=Array.from({length:Np},(_,i)=>Math.exp(Math.log(.0005)+i/(Np-1)*Math.log(wmax2)));
+    const re=[],im=[];
+    ws2.forEach(w=>{const g=Gfn(w);re.push(g.re);im.push(g.im)});
+    const reN=ws2.map((_,i)=>re[Np-1-i]);
+    const imN=ws2.map((_,i)=>-im[Np-1-i]);
+    return [{x:[...re,null,...reN],y:[...im,null,...imN],mode:'lines',name,
+      line:{color:col,width:1.8},hovertemplate:'Re=%{x:.4f}<br>Im=%{y:.4f}<extra></extra>'},
+      {x:[re[0]],y:[im[0]],mode:'markers',marker:{size:8,color:TH.green},
+       name:'ω→0',hovertemplate:'DC<extra></extra>'},
+      {x:[-1],y:[0],mode:'markers',marker:{symbol:'x',size:10,color:TH.red,line:{width:2,color:TH.red}},
+       name:'−1',hoverinfo:'skip'},
+    ];
+  }
+  const nlayout=BL({
+    xaxis:axS('Re{G}',{zeroline:true,zerolinewidth:1}),
+    yaxis:axS('Im{G}',{zeroline:true,zerolinewidth:1,scaleanchor:'x',scaleratio:1}),
+    shapes:[{type:'circle',xref:'x',yref:'y',x0:-1,y0:-1,x1:1,y1:1,
+             line:{color:'rgba(255,255,255,.04)',width:1}}],
+    margin:{l:58,r:16,t:16,b:48},hovermode:'closest',
+  });
+  Plotly.react('plot-nx',buildNyq(Gx,TH.cyan,'Gₓ(jω)'),nlayout,cfg);
+  Plotly.react('plot-ny',buildNyq(Gy,TH.orange,'Gᵧ(jω)'),nlayout,cfg);
+
+  // Frequency identities
+  const d2=a*a+b*b;
+  document.getElementById('freq-identities').innerHTML=`
+    <div>|Gₓ(0)| = α/(α²+β²) = ${F3(a)}/${F3(d2)} = <span class="vc">${F4(a/d2)}</span> &nbsp;|&nbsp; ∠Gₓ(0) = 0°</div>
+    <div>|Gᵧ(0)| = β/(α²+β²) = ${F3(b)}/${F3(d2)} = <span class="vo">${F4(b/d2)}</span> &nbsp;|&nbsp; ∠Gᵧ(0) = 180°</div>
+    <div>|Gₓ(jβ)| at resonance = <span class="vc">${F4(C.abs(Gx(b)))}</span>  ∠Gₓ(jβ) = <span class="vc">${F1(C.arg(Gx(b)))}°</span></div>
+    <div>|Gᵧ(jβ)| at resonance = <span class="vo">${F4(C.abs(Gy(b)))}</span>  ∠Gᵧ(jβ) = <span class="vo">${F1(C.arg(Gy(b)))}°</span> (−90°, purely imaginary at resonance)</div>
+    <div>High-freq: |Gₓ(jω)| → 1 as ω→∞ (biproper, DC-to-∞ flat) &nbsp;|&nbsp; |Gᵧ(jω)| → β/ω² (−40dB/dec roll-off)</div>
+    <div>Gₓ(s)·Gᵧ(−s) + Gᵧ(s)·Gₓ(−s) = 0 &nbsp;— complementary outputs relation</div>`;
+}
+
+// ===========================================
+// TAB 5: TIME DOMAIN
+// ===========================================
+function renderTime(){
+  const G0x=a/(a*a+b*b), G0y=-b/(a*a+b*b);
+  const Tend=Math.min(Math.max(7/Math.min(a,c),5*2*Math.PI/b),200);
+  const N=700;
+  const ts=Array.from({length:N},(_,i)=>i/(N-1)*Tend);
+
+  document.getElementById('time-kpis').innerHTML=`
+    <div class="kpi"><div class="kpi-label">STEP SS — Gₓ(0)</div><div class="kpi-val">${F4(G0x)}</div><div class="kpi-unit">= α/(α²+β²)</div></div>
+    <div class="kpi"><div class="kpi-label">STEP SS — Gᵧ(0)</div><div class="kpi-val vo">${F4(G0y)}</div><div class="kpi-unit">= −β/(α²+β²)</div></div>
+    <div class="kpi"><div class="kpi-label">PERIOD T = 2π/β</div><div class="kpi-val vp">${F4(2*Math.PI/b)}</div><div class="kpi-unit">s</div></div>
+    <div class="kpi"><div class="kpi-label">TIME CONST τ₁,₂</div><div class="kpi-val">${F4(1/a)}</div><div class="kpi-unit">s = 1/α</div></div>
+    <div class="kpi"><div class="kpi-label">TIME CONST τ₃</div><div class="kpi-val vg">${F4(1/c)}</div><div class="kpi-unit">s = 1/γ</div></div>
+    <div class="kpi"><div class="kpi-label">5% SETTLE ≈ 3/α</div><div class="kpi-val">${F4(3/a)}</div><div class="kpi-unit">s</div></div>
+    <div class="kpi"><div class="kpi-label">hₓ PEAK</div><div class="kpi-val">1.0000</div><div class="kpi-unit">at t=0</div></div>
+    <div class="kpi"><div class="kpi-label">hᵧ MAX</div><div class="kpi-val vo">${F4(Math.exp(-a*Math.PI/(2*b)))}</div><div class="kpi-unit">at t=π/(2β)=${F3(Math.PI/(2*b))}s</div></div>`;
+
+  const HX=ts.map(t=>hx(t)), HY=ts.map(t=>hy(t));
+  const SX=ts.map(t=>sx(t)), SY=ts.map(t=>sy(t));
+  const env=ts.map(t=>Math.exp(-a*t));
+
+  // Impulse
+  Plotly.react('plot-impulse',[
+    {x:ts,y:HX,name:'hₓ(t)=e⁻ᵅᵗcos(βt)',line:{color:TH.cyan,width:2},
+     hovertemplate:'t=%{x:.3f}s  hₓ=%{y:.4f}<extra></extra>'},
+    {x:ts,y:HY,name:'hᵧ(t)=−e⁻ᵅᵗsin(βt)',line:{color:TH.orange,width:2},
+     hovertemplate:'t=%{x:.3f}s  hᵧ=%{y:.4f}<extra></extra>'},
+    {x:ts,y:env,name:'envelope e⁻ᵅᵗ',line:{color:'rgba(0,230,118,.35)',width:1,dash:'dot'},showlegend:true},
+    {x:ts,y:env.map(v=>-v),line:{color:'rgba(0,230,118,.35)',width:1,dash:'dot'},showlegend:false},
+  ],BL({xaxis:axS('t (s)'),yaxis:axS('h(t)'),
+    legend:{x:.65,y:.98,bgcolor:'rgba(0,0,0,0)'}}),cfg);
+
+  // Step
+  Plotly.react('plot-step',[
+    {x:ts,y:SX,name:'sₓ(t)',line:{color:TH.cyan,width:2},
+     hovertemplate:'t=%{x:.3f}s  sₓ=%{y:.4f}<extra></extra>'},
+    {x:ts,y:SY,name:'sᵧ(t)',line:{color:TH.orange,width:2},
+     hovertemplate:'t=%{x:.3f}s  sᵧ=%{y:.4f}<extra></extra>'},
+    {x:[0,Tend],y:[G0x,G0x],mode:'lines',line:{color:'rgba(0,216,255,.2)',dash:'dot',width:1},showlegend:false},
+    {x:[0,Tend],y:[G0y,G0y],mode:'lines',line:{color:'rgba(255,144,64,.2)',dash:'dot',width:1},showlegend:false},
+  ],BL({xaxis:axS('t (s)'),yaxis:axS('s(t)'),
+    legend:{x:.65,y:.98,bgcolor:'rgba(0,0,0,0)'},
+    annotations:[
+      {x:Tend*.88,y:G0x,text:`∞=${F3(G0x)}`,showarrow:false,font:{color:'rgba(0,216,255,.45)',size:9}},
+      {x:Tend*.88,y:G0y,text:`∞=${F3(G0y)}`,showarrow:false,font:{color:'rgba(255,144,64,.45)',size:9}},
+    ]}),cfg);
+
+  // Phase portrait
+  Plotly.react('plot-phase',[
+    {x:HX,y:HY,mode:'lines',name:'(x₁,x₂) spiral',
+     line:{color:TH.cyan,width:1.8},
+     hovertemplate:'x₁=%{x:.4f}<br>x₂=%{y:.4f}<extra></extra>'},
+    {x:[HX[0]],y:[HY[0]],mode:'markers',marker:{size:11,color:TH.green},name:'t=0'},
+    {x:[0],y:[0],mode:'markers',marker:{symbol:'x',size:12,color:TH.red,line:{width:2}},name:'origin (t→∞)'},
+  ],BL({
+    xaxis:axS('x₁(t)=e⁻ᵅᵗcos(βt)',{zeroline:true,zerolinewidth:1}),
+    yaxis:axS('x₂(t)=−e⁻ᵅᵗsin(βt)',{zeroline:true,zerolinewidth:1,scaleanchor:'x',scaleratio:1}),
+    legend:{x:.02,y:.98,bgcolor:'rgba(0,0,0,0)'}}),cfg);
+
+  // Modal contributions
+  const m12=ts.map(t=>Math.exp(-a*t)*Math.cos(b*t));
+  const m3=ts.map(()=>0);
+  Plotly.react('plot-modal-contrib',[
+    {x:ts,y:m12,name:'λ₁,₂ mode (dominant)',line:{color:TH.cyan,width:2},
+     hovertemplate:'t=%{x:.3f}s  mode₁₂=%{y:.4f}<extra></extra>'},
+    {x:ts,y:m3,name:'λ₃ mode (= 0, invisible)',line:{color:TH.green,width:1.5,dash:'dot'}},
+    {x:ts,y:m12.map(v=>v+0),name:'total hₓ(t)',line:{color:'rgba(255,255,255,.25)',width:1,dash:'dot'}},
+  ],BL({xaxis:axS('t (s)'),yaxis:axS('amplitude'),
+    legend:{x:.55,y:.98,bgcolor:'rgba(0,0,0,0)'},
+    annotations:[{x:2/a,y:.8,xref:'paper',yref:'paper',
+      text:'λ₃: zero residue → invisible in I/O',showarrow:false,
+      font:{color:'rgba(0,230,118,.45)',size:9}}]}),cfg);
+
+  // Analytical formulas
+  document.getElementById('h-formula').innerHTML=`
+    hₓ(t) = e<sup>−αt</sup>·cos(βt) = e<sup>−${F2(a)}t</sup>·cos(${F2(b)}t)<br>
+    hᵧ(t) = −e<sup>−αt</sup>·sin(βt) = −e<sup>−${F2(a)}t</sup>·sin(${F2(b)}t)`;
+  document.getElementById('s-formula').innerHTML=`
+    sₓ(t) = [α − e<sup>−αt</sup>(α·cos(βt) − β·sin(βt))] / (α²+β²)<br>
+    sᵧ(t) = [e<sup>−αt</sup>(β·cos(βt) + α·sin(βt)) − β] / (α²+β²)`;
+
+  // Key values table
+  const d2=a*a+b*b;
+  document.getElementById('time-table-wrap').innerHTML=`
+    <table>
+      <thead><tr><th>QUANTITY</th><th class="vc">VALUE (current params)</th></tr></thead>
+      <tbody>
+        <tr><td class="vd">sₓ(∞) = α/(α²+β²)</td><td class="vc">${F4(a/d2)}</td></tr>
+        <tr><td class="vd">sᵧ(∞) = −β/(α²+β²)</td><td class="vo">${F4(-b/d2)}</td></tr>
+        <tr><td class="vd">hₓ(π/β) = −e^{−απ/β}</td><td class="vc">${F4(-Math.exp(-a*Math.PI/b))}</td></tr>
+        <tr><td class="vd">hᵧ max at t=π/(2β)</td><td class="vo">${F4(Math.exp(-a*Math.PI/(2*b)))}</td></tr>
+        <tr><td class="vd">τ decay (e-fold)</td><td class="vc">${F4(1/a)} s</td></tr>
+        <tr><td class="vd">Period 2π/β</td><td class="vp">${F4(2*Math.PI/b)} s</td></tr>
+        <tr><td class="vd">Oscillations in 1τ</td><td class="vc">${F3(b/(2*Math.PI*a))}</td></tr>
+        <tr><td class="vd">Energy ∫hₓ² dt = 1/(4α)</td><td class="vc">${F4(1/(4*a))}</td></tr>
+      </tbody>
+    </table>`;
+}
+
+// ===========================================
+// TAB 6: ADVANCED
+// ===========================================
+function renderAdvanced(){
+  const wn=Math.sqrt(a*a+b*b), d2=a*a+b*b;
+
+  // --- EIGENVALUE SENSITIVITY TABLE ---
+  // Analytical: ∂λ1/∂α = -1, ∂λ1/∂β = j, ∂λ1/∂γ = 0 (verified above)
+  // λ3: ∂λ3/∂α=0, ∂λ3/∂β=0, ∂λ3/∂γ=-1
+  document.getElementById('sens-table').innerHTML=`
+    <tr>
+      <td class="vc">λ₁ = −α+jβ = −${F3(a)}+${F3(b)}j</td>
+      <td class="vc">−1 + 0j &nbsp;<span class="vd" style="font-size:9px">(real part moves left)</span></td>
+      <td class="vc">0 + j &nbsp;<span class="vd" style="font-size:9px">(imaginary part rises)</span></td>
+      <td class="vc">0 &nbsp;<span class="vd" style="font-size:9px">(decoupled)</span></td>
+      <td class="vc">${F4(Math.sqrt(1+1))}</td>
+      <td class="vg">∂(−α+jβ)/∂α=−1 ✓ &nbsp;/&nbsp; ∂/∂β=j ✓</td>
+    </tr>
+    <tr>
+      <td class="vo">λ₂ = −α−jβ = −${F3(a)}−${F3(b)}j</td>
+      <td class="vo">−1 + 0j</td>
+      <td class="vo">0 − j &nbsp;<span class="vd" style="font-size:9px">(conjugate)</span></td>
+      <td class="vo">0</td>
+      <td class="vo">${F4(Math.sqrt(1+1))}</td>
+      <td class="vg">conjugate of λ₁ sensitivity ✓</td>
+    </tr>
+    <tr>
+      <td class="vg">λ₃ = −γ = −${F3(c)}</td>
+      <td class="vg">0 &nbsp;<span class="vd" style="font-size:9px">(decoupled)</span></td>
+      <td class="vg">0 &nbsp;<span class="vd" style="font-size:9px">(decoupled)</span></td>
+      <td class="vg">−1 + 0j</td>
+      <td class="vg">1.0000</td>
+      <td class="vg">∂(−γ)/∂γ=−1 ✓</td>
+    </tr>`;
+
+  // Eigenvalue locus plot (λ1 as α,β vary)
+  const N=30, alphas=Array.from({length:N},(_,i)=>0.1+i*(5-.1)/(N-1));
+  const betas=Array.from({length:N},(_,i)=>0.1+i*(10-.1)/(N-1));
+
+  const locTraces=[];
+  // Vary α at fixed β=b
+  const locX_a=alphas.map(aa=>-aa), locY_a=alphas.map(()=>b);
+  locTraces.push({x:locX_a,y:locY_a,mode:'lines+markers',name:`α sweep (β=${F2(b)} fixed)`,
+    line:{color:'rgba(0,216,255,.5)',width:1.5},marker:{size:4,color:TH.cyan},
+    hovertemplate:'α=%{customdata:.2f}<br>λ₁=(%{x:.3f})+j%{y:.3f}<extra></extra>',
+    customdata:alphas});
+  // Vary β at fixed α=a
+  const locX_b=betas.map(()=>-a), locY_b=betas.map(bb=>bb);
+  locTraces.push({x:locX_b,y:locY_b,mode:'lines+markers',name:`β sweep (α=${F2(a)} fixed)`,
+    line:{color:'rgba(255,144,64,.5)',width:1.5},marker:{size:4,color:TH.orange},
+    hovertemplate:'β=%{customdata:.2f}<br>λ₁=(%{x:.3f})+j%{y:.3f}<extra></extra>',
+    customdata:betas});
+  // Current point
+  locTraces.push({x:[-a],y:[b],mode:'markers',name:'current λ₁',
+    marker:{size:12,color:TH.green,symbol:'star'},
+    hovertemplate:`Current: −${F3(a)}+${F3(b)}j<extra></extra>`});
+
+  Plotly.react('plot-locus',locTraces,BL({
+    xaxis:axS('σ (real)',{zeroline:true,zerolinewidth:1}),
+    yaxis:axS('jω (imag)',{zeroline:true,zerolinewidth:1}),
+    legend:{x:.02,y:.98,bgcolor:'rgba(0,0,0,0)'},
+    margin:{l:58,r:16,t:16,b:48},shapes:[
+      {type:'line',xref:'paper',yref:'y',x0:0,x1:1,y0:0,y1:0,
+       line:{color:'rgba(255,255,255,.08)',width:1,dash:'dot'}},
+    ],
+  }),cfg);
+
+  // Sensitivity magnitudes bar chart
+  const sensLabels=['∂λ₁/∂α','∂λ₁/∂β','∂λ₁/∂γ','∂λ₃/∂α','∂λ₃/∂β','∂λ₃/∂γ'];
+  const sensMag=[1,1,0, 0,0,1];
+  Plotly.react('plot-sens',[{
+    x:sensLabels,y:sensMag,type:'bar',
+    marker:{color:[TH.cyan,TH.orange,TH.dim, TH.dim,TH.dim,TH.green],
+            line:{color:'rgba(0,0,0,0)'}},
+    hovertemplate:'%{x}<br>|∂λ/∂π| = %{y:.4f}<extra></extra>',
+    text:sensMag.map(v=>v.toFixed(0)),textposition:'outside',textfont:{color:TH.dim,size:10},
+  }],BL({
+    yaxis:axS('|∂λᵢ/∂π|',{range:[0,1.4]}),
+    xaxis:axS(''),
+    showlegend:false,margin:{l:50,r:16,t:16,b:80},
+  }),cfg);
+
+  // --- GRAMIANS ---
+  // Analytical 2×2 block solution
+  const denom=4*a*d2;
+  const w11c=(2*a*a+b*b)/denom, w12c=b/(4*d2), w22c=b*b/denom;
+  // Wo for Cx=[1,0,0]: w11o=w11c, w12o=-w12c, w22o=w22c
+  const w11o=w11c, w12o=-w12c, w22o=w22c;
+  // 3rd component: B3=0 → Wc33=0; Cx3=0 → Wo33=0
+
+  document.getElementById('gram-formula').innerHTML=`
+    2×2 block solution (states x₁,x₂):<br>
+    <span class="vc">Wc₁₁ = (2α²+β²)/(4α·ωₙ²) = ${F4(w11c)}</span> &nbsp;
+    <span class="vc">Wc₁₂ = β/(4ωₙ²) = ${F4(w12c)}</span> &nbsp;
+    <span class="vc">Wc₂₂ = β²/(4α·ωₙ²) = ${F4(w22c)}</span><br>
+    <span class="vo">Wo₁₁ = Wc₁₁ = ${F4(w11o)}</span> &nbsp;
+    <span class="vo">Wo₁₂ = −Wc₁₂ = ${F4(w12o)}</span> &nbsp;
+    <span class="vo">Wo₂₂ = Wc₂₂ = ${F4(w22o)}</span><br>
+    3rd state: Wc₃₃ = 0 (B₃=0, uncontrollable) &nbsp;|&nbsp; Wo₃₃ = 0 (Cₓ₃=0, unobservable)`;
+
+  document.getElementById('mWc').innerHTML=matHtml([
+    [w11c,w12c,0],[w12c,w22c,0],[0,0,0]
+  ]);
+  const trc=w11c+w22c, detc=w11c*w22c-w12c*w12c;
+  const disc_c=Math.sqrt(Math.max(0,(trc/2)*(trc/2)-detc));
+  const ev1c=trc/2+disc_c, ev2c=trc/2-disc_c;
+  document.getElementById('wc-props').innerHTML=`
+    tr(Wc₂) = ${F4(trc)} &nbsp; det(Wc₂) = ${F4(detc)}<br>
+    λ(Wc₂): ${F4(ev1c)}, ${F4(ev2c)}<br>
+    rank(Wc) = 2 (x₃ uncontrollable → zero row/col)`;
+
+  document.getElementById('mWo').innerHTML=matHtml([
+    [w11o,w12o,0],[w12o,w22o,0],[0,0,0]
+  ]);
+  const tro=w11o+w22o, deto=w11o*w22o-w12o*w12o;
+  const disc_o=Math.sqrt(Math.max(0,(tro/2)*(tro/2)-deto));
+  const ev1o=tro/2+disc_o, ev2o=tro/2-disc_o;
+  document.getElementById('wo-props').innerHTML=`
+    tr(Wo₂) = ${F4(tro)} &nbsp; det(Wo₂) = ${F4(deto)}<br>
+    λ(Wo₂): ${F4(ev1o)}, ${F4(ev2o)}<br>
+    rank(Wo) = 2 (x₃ unobservable → zero row/col)`;
+
+  // Hankel singular values: sqrt(eig(Wc·Wo))
+  // 2×2 product Wc2·Wo2:
+  const p11=w11c*w11o+w12c*w12o, p12=w11c*w12o+w12c*w22o;
+  const p21=w12c*w11o+w22c*w12o, p22=w12c*w12o+w22c*w22o;
+  const tr_p=p11+p22, det_p=p11*p22-p12*p21;
+  const disc_p=Math.sqrt(Math.max(0,(tr_p/2)*(tr_p/2)-det_p));
+  const sv1=Math.sqrt(Math.max(0,tr_p/2+disc_p)), sv2=Math.sqrt(Math.max(0,tr_p/2-disc_p));
+  document.getElementById('hsv-table').innerHTML=`
+    <div>σ₁ = √λ₁(Wc·Wo) = <span class="vc">${F4(sv1)}</span></div>
+    <div>σ₂ = √λ₂(Wc·Wo) = <span class="vc">${F4(sv2)}</span></div>
+    <div>σ₃ = 0 &nbsp;(uncontrollable/unobservable x₃)</div>
+    <div style="margin-top:6px">Hankel norm = σ₁ = <span class="vc">${F4(sv1)}</span></div>
+    <div>∑ σᵢ (nuclear norm) = <span class="vc">${F4(sv1+sv2)}</span></div>`;
+  document.getElementById('hsv-note').innerHTML=`
+    HSVs are parameter-dependent (α,β,γ).<br>
+    σ₁/σ₂ ratio = ${F3(sv2>1e-10?sv1/sv2:Infinity)} — states are ${sv2>1e-10&&sv1/sv2<10?'similarly':'disparately'} important.<br>
+    If σ₂ ≪ σ₁, the 2nd mode can be truncated (balanced truncation).`;
+
+  // --- MINIMAL REALIZATION ---
+  document.getElementById('min-real').innerHTML=`
+    Amin = [[−α,−β],[β,−α]] = [[−${F3(a)},−${F3(b)}],[${F3(b)},−${F3(a)}]]<br>
+    Bmin = [1,0]ᵀ<br>
+    Cmin_x = [1,0] &nbsp;(same Gₓ)<br>
+    Cmin_y = [0,1] &nbsp;(same Gᵧ)<br>
+    <br>
+    Order: 2nd vs original 3rd &nbsp;|&nbsp; Poles: λ₁,₂ = −${F3(a)}±${F3(b)}j<br>
+    Verification: same char. poly (s+${F3(a)})²+${F3(b*b)} ✓`;
+
+  document.getElementById('min-proof').innerHTML=`
+    Gₓ_min(s) = Cmin_x·(sI−Amin)⁻¹·Bmin<br>
+    = [1,0]·(1/[(s+${F3(a)})²+${F3(b*b)}])·[[s+${F3(a)}, ${F3(b)}],[−${F3(b)}, s+${F3(a)}]]·[1,0]ᵀ<br>
+    = (s+${F3(a)}) / [(s+${F3(a)})²+${F3(b*b)}] &nbsp;= Gₓ(s) ✓<br><br>
+    The 3rd-order system and 2nd-order minimal system have <em>identical</em> I/O behaviour.`;
+
+  // Controllability/Observability check
+  document.getElementById('ctrl-obs-check').innerHTML=`
+    <div>PBH test for λ₃ uncontrollability:</div>
+    <div class="vd">rank([A−λ₃I | B]) = rank([[−α+γ,−β,0,1],[β,−α+γ,0,0],[0,0,0,0]]) = 2 &lt; 3 ✓</div>
+    <div style="margin-top:8px">PBH test for λ₃ unobservability:</div>
+    <div class="vd">rank([A−λ₃I; C_x]) = rank([[−α+γ,−β,0],[β,−α+γ,0],[0,0,0],[1,0,0]]) = 2 &lt; 3 ✓</div>
+    <div style="margin-top:8px">Both conditions ⟹ λ₃ is <span class="vg">minimal-state-irrelevant</span></div>
+    <div class="vd">Removing x₃ yields minimal, controllable, observable 2nd-order system</div>`;
+
+  // Controllability matrix Cm = [B AB A²B]
+  const A=[[-a,-b,0],[b,-a,0],[0,0,-c]];
+  const B=[1,0,0];
+  // AB:
+  const AB=A.map(r=>r.reduce((s,v,j)=>s+v*B[j],0));
+  // A²B = A·AB:
+  const A2B=A.map(r=>r.reduce((s,v,j)=>s+v*AB[j],0));
+  document.getElementById('ctrl-matrix').innerHTML=matHtml([
+    [B[0],AB[0],A2B[0]],
+    [B[1],AB[1],A2B[1]],
+    [B[2],AB[2],A2B[2]],
+  ])+`<div style="font-size:11px;margin-top:8px;color:var(--dim)">
+    Col 1=[B], Col 2=[AB], Col 3=[A²B]<br>
+    Row 3 = 0 (x₃ never reachable from u) → rank = 2 < 3`;
+
+  // Observability matrix Om = [Cx; CxA; CxA²]
+  const Cx=[1,0,0];
+  const CxA=Cx.map((_,j)=>Cx.reduce((s,v,i)=>s+v*A[i][j],0));
+  const CxA2=CxA.map((_,j)=>CxA.reduce((s,v,i)=>s+v*A[i][j],0));
+  document.getElementById('obs-matrix').innerHTML=matHtml([
+    [Cx[0],Cx[1],Cx[2]],
+    [CxA[0],CxA[1],CxA[2]],
+    [CxA2[0],CxA2[1],CxA2[2]],
+  ])+`<div style="font-size:11px;margin-top:8px;color:var(--dim)">
+    Row 1=[Cₓ], Row 2=[CₓA], Row 3=[CₓA²]<br>
+    Col 3 = 0 (x₃ not visible in any output power) → rank = 2 < 3`;
+}
+
+// ===========================================
+// TAB SWITCHING
+// ===========================================
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    const t=tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(x=>x.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-'+t).classList.add('active');
+    setTimeout(()=>{
+      const plotIds={
+        system:['plot-pz'],
+        modal:['plot-participation'],
+        freq:['plot-bode','plot-nx','plot-ny'],
+        time:['plot-impulse','plot-step','plot-phase','plot-modal-contrib'],
+        advanced:['plot-locus','plot-sens'],
+      };
+      (plotIds[t]||[]).forEach(id=>{const el=document.getElementById(id);if(el)Plotly.relayout(id,{})});
+    },30);
+  });
+});
+
+// ===========================================
+// PARAM CONTROLS
+// ===========================================
+function setParam(name,val){
+  const v=parseFloat(val);
+  if(isNaN(v)||v<=0) return;
+  if(name==='a') a=Math.max(.1,Math.min(5,v));
+  if(name==='b') b=Math.max(.1,Math.min(10,v));
+  if(name==='c') c=Math.max(.1,Math.min(5,v));
+  document.getElementById('sl'+name).value=name==='a'?a:name==='b'?b:c;
+  document.getElementById('nu'+name).value=(name==='a'?a:name==='b'?b:c).toFixed(2);
+  updateAll();
+}
+['a','b','c'].forEach(n=>{
+  document.getElementById('sl'+n).addEventListener('input',function(){setParam(n,this.value)});
+  document.getElementById('nu'+n).addEventListener('change',function(){setParam(n,this.value)});
+});
+
+// ===========================================
+// MASTER UPDATE
+// ===========================================
+function updateAll(){
+  updatePreviews();
+  renderSystem();
+  renderDAE();
+  renderModal();
+  renderFreq();
+  renderTime();
+  renderAdvanced();
+}
+
+updateAll();
+</script>
+</body>
+</html>

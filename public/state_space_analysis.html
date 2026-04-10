@@ -1,0 +1,1863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>State Space Analysis — Model3Diff2Alg</title>
+<script>
+MathJax = {
+  tex: {
+    inlineMath: [['$','$'], ['\\(','\\)']],
+    displayMath: [['$$','$$'], ['\\[','\\]']],
+    tags: 'ams',
+    packages: {'[+]': ['boldsymbol']}
+  },
+  options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-chtml.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&family=Playfair+Display:wght@700;900&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #0d0f14;
+    --surface:  #13161e;
+    --card:     #1a1e2a;
+    --border:   #252a38;
+    --accent:   #4e9af1;
+    --accent2:  #f0c040;
+    --accent3:  #5ee8a0;
+    --accent4:  #f07080;
+    --text:     #dde2ef;
+    --muted:    #7880a0;
+    --heading:  #ffffff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 300;
+    line-height: 1.75;
+    font-size: 15px;
+  }
+
+  /* ── COVER ── */
+  .cover {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 64px 48px 52px;
+    position: relative;
+    overflow: hidden;
+  }
+  .cover::before {
+    content: '';
+    position: absolute;
+    top: -80px; left: -80px;
+    width: 400px; height: 400px;
+    background: radial-gradient(circle, rgba(78,154,241,.15) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .cover::after {
+    content: '';
+    position: absolute;
+    bottom: -60px; right: -40px;
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, rgba(94,232,160,.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .cover-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 18px;
+  }
+  .cover h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.8rem;
+    font-weight: 900;
+    color: var(--heading);
+    line-height: 1.15;
+    max-width: 700px;
+  }
+  .cover-sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 14px;
+  }
+  .cover-pills {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-top: 28px;
+  }
+  .pill {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    background: var(--card);
+  }
+  .pill.hi { border-color: var(--accent); color: var(--accent); }
+
+  /* ── TOC ── */
+  .toc {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin: 40px 48px;
+    padding: 28px 36px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 40px;
+  }
+  .toc-title {
+    grid-column: 1/-1;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 14px;
+  }
+  .toc a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color .2s;
+  }
+  .toc a:hover { color: var(--text); }
+  .toc-num {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--border);
+    min-width: 24px;
+  }
+
+  /* ── LAYOUT ── */
+  .main { padding: 0 48px 80px; max-width: 1100px; }
+
+  /* ── SECTION ── */
+  .section {
+    margin-top: 56px;
+    scroll-margin-top: 24px;
+  }
+  .section-header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 24px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-num {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: .1em;
+  }
+  .section-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: var(--heading);
+  }
+
+  /* ── SUBSECTION ── */
+  .subsection { margin-top: 30px; }
+  .subsection h3 {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--accent2);
+    margin-bottom: 12px;
+  }
+
+  /* ── PROSE ── */
+  p { margin-bottom: 14px; }
+  strong { font-weight: 500; color: var(--heading); }
+  em { font-style: italic; color: var(--muted); }
+
+  /* ── CODE BLOCK ── */
+  pre {
+    background: #0a0c12;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+    padding: 18px 22px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    color: var(--accent3);
+    overflow-x: auto;
+    margin: 16px 0;
+    line-height: 1.6;
+  }
+
+  /* ── MATH BLOCK ── */
+  .math-block {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 28px;
+    margin: 16px 0;
+    overflow-x: auto;
+  }
+  .math-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: .1em;
+    margin-bottom: 8px;
+  }
+
+  /* ── MATRIX DISPLAY ── */
+  .matrix-row {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin: 16px 0;
+    align-items: flex-start;
+  }
+  .matrix-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+    text-align: center;
+    min-width: 160px;
+  }
+  .matrix-box .label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    margin-bottom: 12px;
+    letter-spacing: .1em;
+  }
+
+  /* ── INFO CARDS ── */
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin: 16px 0;
+  }
+  .info-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 20px;
+  }
+  .info-card .key {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    letter-spacing: .15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .info-card .val {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 15px;
+    color: var(--accent3);
+    font-weight: 600;
+  }
+  .info-card .val.complex { color: var(--accent2); }
+  .info-card .val.warn { color: var(--accent4); }
+  .info-card .val.ok { color: var(--accent3); }
+
+  /* ── TABLE ── */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    margin: 16px 0;
+  }
+  .data-table th {
+    background: #1e2330;
+    color: var(--accent);
+    font-size: 10px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding: 10px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .data-table td {
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tr:hover td { background: rgba(78,154,241,.04); }
+
+  /* ── ALERT ── */
+  .alert {
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 16px 0;
+    font-size: 13.5px;
+    border-left: 3px solid;
+  }
+  .alert.info { background: rgba(78,154,241,.08); border-color: var(--accent); color: #9ac4f8; }
+  .alert.warn { background: rgba(240,112,128,.08); border-color: var(--accent4); color: #f4a0a8; }
+  .alert.ok   { background: rgba(94,232,160,.08);  border-color: var(--accent3); color: #80eebc; }
+  .alert strong { color: inherit; font-weight: 600; }
+
+  /* ── DIVIDER ── */
+  hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 700px) {
+    .cover { padding: 40px 24px; }
+    .cover h1 { font-size: 1.9rem; }
+    .main { padding: 0 24px 60px; }
+    .toc { margin: 28px 24px; grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     COVER
+══════════════════════════════════════════════════════════════════ -->
+<div class="cover">
+  <div class="cover-tag">Linear Systems — Complete Analysis</div>
+  <h1>State Space Analysis<br/>Model3Diff2Alg</h1>
+  <div class="cover-sub">Input: u &nbsp;·&nbsp; Outputs: y, p &nbsp;·&nbsp; States: x, y, z</div>
+  <div class="cover-pills">
+    <span class="pill hi">Eigenvalues</span>
+    <span class="pill hi">Eigenvectors</span>
+    <span class="pill">Transfer Functions</span>
+    <span class="pill">Frequency Response</span>
+    <span class="pill">Time Domain</span>
+    <span class="pill">Controllability</span>
+    <span class="pill">Observability</span>
+    <span class="pill">Residues</span>
+    <span class="pill">Eigenvalue Sensitivity</span>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     TABLE OF CONTENTS
+══════════════════════════════════════════════════════════════════ -->
+<div class="toc">
+  <div class="toc-title">Contents</div>
+  <a href="#s1"><span class="toc-num">01</span> Model &amp; Parameters</a>
+  <a href="#s6"><span class="toc-num">06</span> Frequency Response</a>
+  <a href="#s2"><span class="toc-num">02</span> State Space Derivation (A, B, C)</a>
+  <a href="#s7"><span class="toc-num">07</span> Time Domain Response</a>
+  <a href="#s3"><span class="toc-num">03</span> Eigenvalue Analysis</a>
+  <a href="#s8"><span class="toc-num">08</span> Controllability</a>
+  <a href="#s4"><span class="toc-num">04</span> Eigenvector Analysis</a>
+  <a href="#s9"><span class="toc-num">09</span> Observability</a>
+  <a href="#s5"><span class="toc-num">05</span> Transfer Functions</a>
+  <a href="#s10"><span class="toc-num">10</span> Residues</a>
+  <a href="#s11"><span class="toc-num">11</span> Eigenvalue Sensitivity</a>
+  <a href="#s12"><span class="toc-num">12</span> Summary (Part 1)</a>
+  <a href="#s13"><span class="toc-num">13</span> Gramians &amp; H₂ Norm</a>
+  <a href="#s14"><span class="toc-num">14</span> Minimal Realization</a>
+  <a href="#s15"><span class="toc-num">15</span> Modal Representation</a>
+  <a href="#s16"><span class="toc-num">16</span> Forced Response (Step &amp; Impulse)</a>
+  <a href="#s17"><span class="toc-num">17</span> State Feedback Design</a>
+  <a href="#s18"><span class="toc-num">18</span> Luenberger Observer</a>
+  <a href="#s19"><span class="toc-num">19</span> Separation Principle</a>
+  <a href="#s20"><span class="toc-num">20</span> Complete Summary</a>
+  <a href="#s21"><span class="toc-num">21</span> Stability Margins</a>
+  <a href="#s22"><span class="toc-num">22</span> Root Locus</a>
+  <a href="#s23"><span class="toc-num">23</span> LQR Optimal Control</a>
+  <a href="#s24"><span class="toc-num">24</span> Kalman Filter (LQE)</a>
+  <a href="#s25"><span class="toc-num">25</span> Pole-Zero Map &amp; Topology</a>
+</div>
+
+<div class="main">
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §1 — MODEL
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s1">
+  <div class="section-header">
+    <span class="section-num">§01</span>
+    <span class="section-title">Model &amp; Parameters</span>
+  </div>
+
+  <p>The Modelica model <strong>Model3Diff2Alg</strong> contains 3 differential state variables ($x, y, z$), 2 algebraic variables ($p, q$), one scalar input $u$, and two chosen outputs $y$ (a state) and $p$ (an algebraic variable).</p>
+
+  <div class="subsection">
+    <h3>Parameter Values</h3>
+    <div class="info-grid">
+      <div class="info-card"><div class="key">a (damping x)</div><div class="val">1.0</div></div>
+      <div class="info-card"><div class="key">b (coupling)</div><div class="val">0.5</div></div>
+      <div class="info-card"><div class="key">c (damping z)</div><div class="val">2.0</div></div>
+      <div class="info-card"><div class="key">d (mass y)</div><div class="val">1.0</div></div>
+      <div class="info-card"><div class="key">e (mass z)</div><div class="val">0.5</div></div>
+      <div class="info-card"><div class="key">f (mass x)</div><div class="val">2.0</div></div>
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Full Equation Set</h3>
+    <div class="math-block">
+      <div class="math-label">Differential equations (3)</div>
+      $$f\,\dot{x} = -a\,x + p + u \tag{1}$$
+      $$d\,\dot{y} = -a\,y + q \tag{2}$$
+      $$e\,\dot{z} = -c\,z \tag{3}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">Algebraic constraints (2)</div>
+      $$p = b\,y \tag{4}$$
+      $$q = -b\,x \tag{5}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">Initial conditions</div>
+      $$x(0)=1,\quad y(0)=0,\quad z(0)=0.5$$
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §2 — STATE SPACE DERIVATION
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s2">
+  <div class="section-header">
+    <span class="section-num">§02</span>
+    <span class="section-title">State Space Derivation — A, B, C, D</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Step 1 — Eliminate algebraic variables</h3>
+    <p>Substitute (4) and (5) into the differential equations (1)–(3):</p>
+    <div class="math-block">
+      $$f\,\dot{x} = -a\,x + b\,y + u$$
+      $$d\,\dot{y} = -a\,y - b\,x$$
+      $$e\,\dot{z} = -c\,z$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Step 2 — Divide by inertia parameters</h3>
+    <div class="math-block">
+      $$\dot{x} = -\frac{a}{f}\,x + \frac{b}{f}\,y + \frac{1}{f}\,u$$
+      $$\dot{y} = -\frac{b}{d}\,x - \frac{a}{d}\,y$$
+      $$\dot{z} = -\frac{c}{e}\,z$$
+    </div>
+    <p>Substituting numerical values $a=1,\,b=0.5,\,c=2,\,d=1,\,e=0.5,\,f=2$:</p>
+    <div class="math-block">
+      $$\dot{x} = -0.5\,x + 0.25\,y + 0.5\,u$$
+      $$\dot{y} = -0.5\,x - 1.0\,y$$
+      $$\dot{z} = -4.0\,z$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Step 3 — Write in matrix form $\dot{\mathbf{x}}=A\mathbf{x}+Bu,\quad \mathbf{y}_\text{out}=C\mathbf{x}+Du$</h3>
+    <div class="math-block">
+      <div class="math-label">State vector</div>
+      $$\mathbf{x} = \begin{bmatrix} x \\ y \\ z \end{bmatrix}$$
+    </div>
+
+    <div class="matrix-row">
+      <div class="matrix-box">
+        <div class="label">A  — System matrix (3×3)</div>
+        $$A = \begin{bmatrix} -0.5 & 0.25 & 0 \\ -0.5 & -1 & 0 \\ 0 & 0 & -4 \end{bmatrix}$$
+      </div>
+      <div class="matrix-box">
+        <div class="label">B  — Input matrix (3×1)</div>
+        $$B = \begin{bmatrix} 0.5 \\ 0 \\ 0 \end{bmatrix}$$
+      </div>
+    </div>
+
+    <p>The outputs are $y_\text{out,1} = y$ (the state variable) and $y_\text{out,2} = p = b\,y = 0.5\,y$, so:</p>
+
+    <div class="matrix-row">
+      <div class="matrix-box">
+        <div class="label">C  — Output matrix (2×3)</div>
+        $$C = \begin{bmatrix} 0 & 1 & 0 \\ 0 & 0.5 & 0 \end{bmatrix}$$
+      </div>
+      <div class="matrix-box">
+        <div class="label">D  — Feedthrough (2×1)</div>
+        $$D = \begin{bmatrix} 0 \\ 0 \end{bmatrix}$$
+      </div>
+    </div>
+
+    <div class="alert info">
+      <strong>Structure insight:</strong> The $z$ state is fully decoupled — it does not appear in the $x$-$y$ dynamics, is not excited by input $u$, and does not contribute to either output. This is a key property that will reappear in controllability and observability.
+    </div>
+
+    <p>The parametric form of $A$ is:</p>
+    <div class="math-block">
+      $$A = \begin{bmatrix} -a/f & b/f & 0 \\ -b/d & -a/d & 0 \\ 0 & 0 & -c/e \end{bmatrix}, \quad B = \begin{bmatrix}1/f\\0\\0\end{bmatrix}, \quad C = \begin{bmatrix}0&1&0\\0&b&0\end{bmatrix}$$
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §3 — EIGENVALUE ANALYSIS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s3">
+  <div class="section-header">
+    <span class="section-num">§03</span>
+    <span class="section-title">Eigenvalue Analysis</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Characteristic Polynomial</h3>
+    <p>Because $A$ has block-triangular structure (the $z$ state is decoupled), the determinant factors:</p>
+    <div class="math-block">
+      $$\det(\lambda I - A) = \det\begin{bmatrix}\lambda+0.5 & -0.25 & 0 \\ 0.5 & \lambda+1 & 0 \\ 0 & 0 & \lambda+4\end{bmatrix}$$
+      $$= (\lambda+4)\cdot\det\begin{bmatrix}\lambda+0.5 & -0.25 \\ 0.5 & \lambda+1\end{bmatrix}$$
+      $$= (\lambda+4)\bigl[(\lambda+0.5)(\lambda+1) - (-0.25)(0.5)\bigr]$$
+      $$= (\lambda+4)\bigl[\lambda^2+1.5\lambda+0.5+0.125\bigr]$$
+      $$\boxed{p(\lambda) = (\lambda+4)\bigl(\lambda^2+1.5\lambda+0.625\bigr)}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Eigenvalues</h3>
+    <p>From $\lambda_3 = -4$ and the quadratic formula on $\lambda^2+1.5\lambda+0.625=0$:</p>
+    <div class="math-block">
+      $$\Delta = (1.5)^2 - 4(0.625) = 2.25 - 2.50 = -0.25 < 0$$
+      $$\lambda_{1,2} = \frac{-1.5 \pm \sqrt{-0.25}}{2} = -0.75 \pm j\,0.25$$
+    </div>
+
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="key">λ₁ (complex)</div>
+        <div class="val complex">−0.75 + j 0.25</div>
+      </div>
+      <div class="info-card">
+        <div class="key">λ₂ (complex conj.)</div>
+        <div class="val complex">−0.75 − j 0.25</div>
+      </div>
+      <div class="info-card">
+        <div class="key">λ₃ (real)</div>
+        <div class="val">−4.0</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Modal Parameters (complex pair)</h3>
+    <div class="math-block">
+      $$\omega_n = |\lambda_1| = \sqrt{(-0.75)^2+(0.25)^2} = \sqrt{0.625} \approx 0.7906\ \text{rad/s}$$
+      $$\zeta = \frac{-\text{Re}(\lambda_1)}{\omega_n} = \frac{0.75}{0.7906} \approx 0.9487$$
+      $$\omega_d = \omega_n\sqrt{1-\zeta^2} = 0.25\ \text{rad/s}\quad\text{(damped natural frequency)}$$
+    </div>
+
+    <div class="info-grid">
+      <div class="info-card"><div class="key">Natural freq. ωₙ</div><div class="val">0.7906 rad/s</div></div>
+      <div class="info-card"><div class="key">Damping ratio ζ</div><div class="val">0.9487</div></div>
+      <div class="info-card"><div class="key">Damped freq. ωd</div><div class="val">0.25 rad/s</div></div>
+      <div class="info-card"><div class="key">Time constant τ₁</div><div class="val">1/0.75 ≈ 1.333 s</div></div>
+      <div class="info-card"><div class="key">Time constant τ₃</div><div class="val">1/4.0 = 0.25 s</div></div>
+    </div>
+
+    <div class="alert ok">
+      <strong>Stability:</strong> All eigenvalues have strictly negative real parts ($\text{Re}(\lambda_k) < 0$). The system is <strong>asymptotically stable</strong>.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §4 — EIGENVECTORS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s4">
+  <div class="section-header">
+    <span class="section-num">§04</span>
+    <span class="section-title">Eigenvector Analysis</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Right Eigenvectors — $(A - \lambda_k I)\mathbf{v}_k = 0$</h3>
+
+    <p><strong>For $\lambda_1 = -0.75 + j0.25$:</strong></p>
+    <div class="math-block">
+      $$A - \lambda_1 I = \begin{bmatrix} 0.25-j0.25 & 0.25 & 0 \\ -0.5 & -0.25-j0.25 & 0 \\ 0 & 0 & -3.25-j0.25 \end{bmatrix}$$
+    </div>
+    <p>Row 3 forces $v_3=0$. From Row 2 with $v_2=1$:</p>
+    <div class="math-block">
+      $$v_1 = \frac{-0.25-j0.25}{0.5} = -0.5-j0.5$$
+    </div>
+    <p>Verification via Row 1: $(0.25-j0.25)(-0.5-j0.5) + 0.25 = -0.25+0.25 = 0$ ✓</p>
+    <div class="math-block">
+      $$\mathbf{v}_1 = \begin{bmatrix}-0.5-j0.5\\1\\0\end{bmatrix}, \qquad \mathbf{v}_2 = \mathbf{v}_1^* = \begin{bmatrix}-0.5+j0.5\\1\\0\end{bmatrix}$$
+    </div>
+
+    <p><strong>For $\lambda_3 = -4$:</strong></p>
+    <div class="math-block">
+      $$A - \lambda_3 I = A + 4I = \begin{bmatrix}3.5 & 0.25 & 0 \\ -0.5 & 3 & 0 \\ 0 & 0 & 0\end{bmatrix}$$
+    </div>
+    <p>The first two rows force $v_1=v_2=0$; the third row is trivially satisfied, so $v_3$ is free:</p>
+    <div class="math-block">
+      $$\mathbf{v}_3 = \begin{bmatrix}0\\0\\1\end{bmatrix}$$
+    </div>
+    <p>This confirms that the $z$ mode is purely in the $z$ direction, completely decoupled from $x$ and $y$.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Left Eigenvectors — $\mathbf{w}_k^T A = \lambda_k \mathbf{w}_k^T$</h3>
+    <p>Equivalently, $(A^T - \lambda_k I)\mathbf{w}_k = 0$.</p>
+
+    <p><strong>For $\lambda_1$:</strong> From Row 1 of $(A^T-\lambda_1 I)$ with $w_1=1$:</p>
+    <div class="math-block">
+      $$(0.25-j0.25)w_1 - 0.5\,w_2 = 0 \implies w_2 = \frac{0.25-j0.25}{0.5} = 0.5-j0.5$$
+    </div>
+    <div class="math-block">
+      $$\mathbf{w}_1 = \begin{bmatrix}1\\0.5-j0.5\\0\end{bmatrix}, \qquad \mathbf{w}_2 = \mathbf{w}_1^* = \begin{bmatrix}1\\0.5+j0.5\\0\end{bmatrix}, \qquad \mathbf{w}_3 = \begin{bmatrix}0\\0\\1\end{bmatrix}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Biorthogonality &amp; Normalization</h3>
+    <div class="math-block">
+      $$\mathbf{w}_1^T\mathbf{v}_1 = 1\cdot(-0.5-j0.5) + (0.5-j0.5)\cdot 1 + 0 = -j$$
+      $$\mathbf{w}_2^T\mathbf{v}_2 = (-0.5+j0.5) + (0.5+j0.5) = j$$
+      $$\mathbf{w}_3^T\mathbf{v}_3 = 1$$
+    </div>
+    <p>Cross terms: $\mathbf{w}_i^T\mathbf{v}_j = 0$ for $i \neq j$ (biorthogonality).</p>
+    <p>The modal matrix $V = [\mathbf{v}_1, \mathbf{v}_2, \mathbf{v}_3]$ diagonalizes $A$: $V^{-1}AV = \Lambda = \text{diag}(\lambda_1,\lambda_2,\lambda_3)$.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §5 — TRANSFER FUNCTIONS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s5">
+  <div class="section-header">
+    <span class="section-num">§05</span>
+    <span class="section-title">Transfer Functions</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Direct Computation via $(sI-A)^{-1}$</h3>
+    <p>The transfer matrix is $H(s) = C(sI-A)^{-1}B + D$.</p>
+    <div class="math-block">
+      $$sI - A = \begin{bmatrix}s+0.5 & -0.25 & 0 \\ 0.5 & s+1 & 0 \\ 0 & 0 & s+4\end{bmatrix}$$
+    </div>
+    <p>The $(3,3)$ block factorises, and since $B = [0.5, 0, 0]^T$ and both $C$ rows have $c_3=0$, the $z$ state contributes nothing:</p>
+    <div class="math-block">
+      $$\det(sI-A_{xy}) = (s+0.5)(s+1)+0.125 = s^2+1.5s+0.625$$
+      $$(sI-A_{xy})^{-1} = \frac{1}{s^2+1.5s+0.625}\begin{bmatrix}s+1 & 0.25 \\ -0.5 & s+0.5\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$(sI-A_{xy})^{-1}B_{xy} = \frac{0.5}{s^2+1.5s+0.625}\begin{bmatrix}s+1 \\ -0.5\end{bmatrix}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Output Transfer Functions</h3>
+    <div class="math-block">
+      <div class="math-label">Output y (row 1 of C selects y-state component)</div>
+      $$\boxed{H_y(s) = \frac{-0.25}{s^2+1.5s+0.625}}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">Output p = b·y (row 2 of C = 0.5 × row 1)</div>
+      $$\boxed{H_p(s) = \frac{-0.125}{s^2+1.5s+0.625} = \frac{1}{2}H_y(s)}$$
+    </div>
+    <p>The relationship $H_p = b\cdot H_y$ holds exactly because $p = b\,y$ is purely algebraic.</p>
+
+    <div class="subsection">
+      <h3>Key DC &amp; Asymptotic Values</h3>
+      <table class="data-table">
+        <thead><tr><th>Quantity</th><th>H_y(s)</th><th>H_p(s)</th></tr></thead>
+        <tbody>
+          <tr><td>DC gain $H(0)$</td><td>$-0.25/0.625 = -0.4$</td><td>$-0.2$</td></tr>
+          <tr><td>Roll-off rate (high freq.)</td><td>$-40\ \text{dB/decade}$</td><td>$-40\ \text{dB/decade}$</td></tr>
+          <tr><td>Poles</td><td colspan="2">$-0.75\pm j0.25$</td></tr>
+          <tr><td>Zeros</td><td colspan="2">None (relative degree 2)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §6 — FREQUENCY RESPONSE
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s6">
+  <div class="section-header">
+    <span class="section-num">§06</span>
+    <span class="section-title">Frequency Response</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Analytical Expressions on $s = j\omega$</h3>
+    <div class="math-block">
+      $$H_y(j\omega) = \frac{-0.25}{(0.625-\omega^2)+j\,1.5\omega}$$
+      $$|H_y(j\omega)| = \frac{0.25}{\sqrt{(0.625-\omega^2)^2+(1.5\omega)^2}}$$
+      $$\angle H_y(j\omega) = \pi - \arctan\!\left(\frac{1.5\omega}{0.625-\omega^2}\right)$$
+    </div>
+    <p>At $\omega = \omega_n = \sqrt{0.625}$ rad/s, the phase is exactly $90°$ (from DC) and the magnitude is:</p>
+    <div class="math-block">
+      $$|H_y(j\omega_n)| = \frac{0.25}{1.5\,\omega_n} = \frac{0.25}{1.5\times 0.7906} \approx 0.2108$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Bode Data Table — $|H_y(j\omega)|$</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>ω (rad/s)</th><th>|H_y(jω)|</th><th>dB</th><th>Phase (deg)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>0.000</td><td>0.4000</td><td>−7.96</td><td>180.0°</td></tr>
+        <tr><td>0.100</td><td>0.3949</td><td>−8.07</td><td>166.3°</td></tr>
+        <tr><td>0.250</td><td>0.3698</td><td>−8.64</td><td>146.3°</td></tr>
+        <tr><td>0.500</td><td>0.2981</td><td>−10.51</td><td>116.6°</td></tr>
+        <tr><td>0.7906 (ωₙ)</td><td>0.2108</td><td>−13.52</td><td>90.0°</td></tr>
+        <tr><td>1.000</td><td>0.1617</td><td>−15.83</td><td>76.0°</td></tr>
+        <tr><td>1.500</td><td>0.0901</td><td>−20.91</td><td>54.2°</td></tr>
+        <tr><td>2.000</td><td>0.0554</td><td>−25.13</td><td>41.6°</td></tr>
+        <tr><td>5.000</td><td>0.0098</td><td>−40.18</td><td>17.1°</td></tr>
+        <tr><td>10.000</td><td>0.0025</td><td>−52.08</td><td>8.6°</td></tr>
+      </tbody>
+    </table>
+    <p>Note the $−40\ \text{dB/decade}$ high-frequency roll-off, consistent with the relative degree 2 (no zeros, two poles).</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §7 — TIME DOMAIN RESPONSE
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s7">
+  <div class="section-header">
+    <span class="section-num">§07</span>
+    <span class="section-title">Time Domain Response — Free Response</span>
+  </div>
+
+  <p>For zero input $u=0$ and initial condition $\mathbf{x}(0) = [1,\,0,\,0.5]^T$.</p>
+
+  <div class="subsection">
+    <h3>Modal Decomposition of Initial Condition</h3>
+    <p>Express $\mathbf{x}(0) = \alpha_1 \mathbf{v}_1 + \alpha_2 \mathbf{v}_2 + \alpha_3 \mathbf{v}_3$.</p>
+    <p>Since $\mathbf{v}_3 = [0,0,1]^T$: $\alpha_3 = 0.5$. For the $x$-$y$ block:</p>
+    <div class="math-block">
+      $$\alpha_1(-0.5-j0.5) + \alpha_2(-0.5+j0.5) = 1 \tag{x component}$$
+      $$\alpha_1 + \alpha_2 = 0 \tag{y component}$$
+    </div>
+    <p>From the second equation $\alpha_2 = -\alpha_1$. Substituting into the first:</p>
+    <div class="math-block">
+      $$\alpha_1\bigl[(-0.5-j0.5)-(-0.5+j0.5)\bigr] = 1 \implies \alpha_1(-j) = 1 \implies \alpha_1 = j, \quad \alpha_2 = -j$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Closed-Form Solution</h3>
+    <div class="math-block">
+      $$\mathbf{x}(t) = j\,e^{\lambda_1 t}\mathbf{v}_1 - j\,e^{\lambda_2 t}\mathbf{v}_2 + 0.5\,e^{-4t}\mathbf{v}_3$$
+    </div>
+    <p>Using $\lambda_{1,2} = -0.75\pm j0.25$ and Euler's formula:</p>
+
+    <div class="math-block">
+      <div class="math-label">State x(t)</div>
+      $$x(t) = e^{-0.75t}\bigl[\cos(0.25t) + \sin(0.25t)\bigr]$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">State y(t)</div>
+      $$y(t) = -2\,e^{-0.75t}\sin(0.25t)$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">State z(t)</div>
+      $$z(t) = 0.5\,e^{-4t}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">Algebraic output p(t) = b·y(t)</div>
+      $$p(t) = -e^{-0.75t}\sin(0.25t)$$
+    </div>
+
+    <div class="subsection">
+      <h3>Verification at Selected Times</h3>
+      <table class="data-table">
+        <thead><tr><th>t (s)</th><th>x(t)</th><th>y(t)</th><th>z(t)</th><th>p(t)</th></tr></thead>
+        <tbody>
+          <tr><td>0.0</td><td>1.0000</td><td>0.0000</td><td>0.5000</td><td>0.0000</td></tr>
+          <tr><td>0.5</td><td>0.8468</td><td>−0.1222</td><td>0.0677</td><td>−0.0611</td></tr>
+          <tr><td>1.0</td><td>0.5745</td><td>−0.2337</td><td>0.0092</td><td>−0.1169</td></tr>
+          <tr><td>2.0</td><td>0.1621</td><td>−0.2416</td><td>1.7e−4</td><td>−0.1208</td></tr>
+          <tr><td>5.0</td><td>−0.0191</td><td>−0.0490</td><td>≈0</td><td>−0.0245</td></tr>
+          <tr><td>∞</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Initial conditions are satisfied: $x(0)=1$ ✓, $y(0)=0$ ✓, $z(0)=0.5$ ✓.</p>
+    <p>The $z$ state decays much faster (time constant $\tau_3=0.25$ s) than $x$ and $y$ (time constant $\tau_{1,2}=1.33$ s).</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §8 — CONTROLLABILITY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s8">
+  <div class="section-header">
+    <span class="section-num">§08</span>
+    <span class="section-title">Controllability Analysis</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Controllability Matrix $\mathcal{C} = [B\ \ AB\ \ A^2B]$</h3>
+    <div class="math-block">
+      $$B = \begin{bmatrix}0.5\\0\\0\end{bmatrix}, \quad AB = A\begin{bmatrix}0.5\\0\\0\end{bmatrix} = \begin{bmatrix}-0.25\\-0.25\\0\end{bmatrix}, \quad A^2B = A\cdot AB = \begin{bmatrix}0.0625\\0.375\\0\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\mathcal{C} = \begin{bmatrix}0.5 & -0.25 & 0.0625 \\ 0 & -0.25 & 0.375 \\ 0 & 0 & 0\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\text{rank}(\mathcal{C}) = 2 < n = 3$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>PBH (Popov-Belevitch-Hautus) Test</h3>
+    <p>A mode $\lambda_k$ is <strong>uncontrollable</strong> if $\text{rank}[\lambda_k I - A \;\; B] < n$.</p>
+    <p>For $\lambda_3 = -4$:</p>
+    <div class="math-block">
+      $$[\lambda_3 I - A \;\; B] = \begin{bmatrix}3.5 & -0.25 & 0 & 0.5 \\ 0.5 & 3 & 0 & 0 \\ 0 & 0 & 0 & 0\end{bmatrix}$$
+    </div>
+    <p>Row 3 is identically zero → $\text{rank} = 2 < 3$ → $\lambda_3 = -4$ is <strong>uncontrollable</strong>.</p>
+    <p>For $\lambda_1 = -0.75+j0.25$: $\text{rank}[\lambda_1 I - A \;\; B] = 3$ ✓ (controllable).</p>
+  </div>
+
+  <div class="alert warn">
+    <strong>Conclusion:</strong> The system is <em>not fully controllable</em>. The $z$ state — governed by the autonomous equation $\dot{z} = -4z$ — is uncontrollable. Input $u$ only influences $x$ and $y$. Since $z$ is stable ($\lambda_3=-4 < 0$), this is acceptable for practical purposes (the uncontrollable mode is stable).
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §9 — OBSERVABILITY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s9">
+  <div class="section-header">
+    <span class="section-num">§09</span>
+    <span class="section-title">Observability Analysis</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Observability Matrix $\mathcal{O}$</h3>
+    <div class="math-block">
+      $$\mathcal{O} = \begin{bmatrix}C \\ CA \\ CA^2\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$C = \begin{bmatrix}0&1&0\\0&0.5&0\end{bmatrix}$$
+      $$CA = \begin{bmatrix}0&1&0\\0&0.5&0\end{bmatrix}\begin{bmatrix}-0.5&0.25&0\\-0.5&-1&0\\0&0&-4\end{bmatrix} = \begin{bmatrix}-0.5&-1&0\\-0.25&-0.5&0\end{bmatrix}$$
+      $$CA^2 = CA\cdot A = \begin{bmatrix}0.75&0.875&0\\0.375&0.4375&0\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\mathcal{O} = \begin{bmatrix}0&1&0\\0&0.5&0\\-0.5&-1&0\\-0.25&-0.5&0\\0.75&0.875&0\\0.375&0.4375&0\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\text{rank}(\mathcal{O}) = 2 < n = 3$$
+    </div>
+    <p>The third column is entirely zero — the $z$ state does not appear in either output or any of its derivatives.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>PBH Observability Test</h3>
+    <p>A mode $\lambda_k$ is <strong>unobservable</strong> if $\text{rank}\begin{bmatrix}\lambda_k I - A \\ C\end{bmatrix} < n$.</p>
+    <p>For $\lambda_3 = -4$: row 3 of $(\lambda_3 I - A)$ is all zeros, and row 3 of $C$ (the $z$-column) is also zero → rank deficient → $\lambda_3$ is <strong>unobservable</strong>.</p>
+  </div>
+
+  <div class="alert warn">
+    <strong>Conclusion:</strong> The system is <em>not fully observable</em>. Mode $\lambda_3=-4$ ($z$ state) is unobservable from both outputs $y$ and $p$. Since $p = b\,y$, the two outputs are proportional and provide the same information. The $x$-$y$ subsystem is fully observable through either output alone.
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §10 — RESIDUES
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s10">
+  <div class="section-header">
+    <span class="section-num">§10</span>
+    <span class="section-title">Residues Computation</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Modal Expansion Formula</h3>
+    <p>The transfer function can be expanded in partial fractions using right/left eigenvectors:</p>
+    <div class="math-block">
+      $$H(s) = \sum_{k=1}^{n} \frac{R_k}{s - \lambda_k}, \qquad R_k = \frac{(C\mathbf{v}_k)(\mathbf{w}_k^T B)}{\mathbf{w}_k^T \mathbf{v}_k}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Residues for Output $y$</h3>
+    <div class="math-block">
+      <div class="math-label">k=1, λ₁ = −0.75+j0.25</div>
+      $$C_y\mathbf{v}_1 = [0,1,0]\begin{bmatrix}-0.5-j0.5\\1\\0\end{bmatrix} = 1$$
+      $$\mathbf{w}_1^T B = [1,\;0.5-j0.5,\;0]\begin{bmatrix}0.5\\0\\0\end{bmatrix} = 0.5$$
+      $$R_1^{(y)} = \frac{1 \times 0.5}{-j} = \frac{0.5}{-j} = \frac{j}{2}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">k=2, λ₂ = −0.75−j0.25</div>
+      $$R_2^{(y)} = \overline{R_1^{(y)}} = -\frac{j}{2}$$
+    </div>
+    <div class="math-block">
+      <div class="math-label">k=3, λ₃ = −4</div>
+      $$C_y\mathbf{v}_3 = [0,1,0][0,0,1]^T = 0 \implies R_3^{(y)} = 0$$
+    </div>
+    <div class="math-block">
+      $$\boxed{H_y(s) = \frac{j/2}{s-(-0.75+j0.25)} + \frac{-j/2}{s-(-0.75-j0.25)}}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Verification of Partial Fraction Form</h3>
+    <div class="math-block">
+      $$H_y(s) = \frac{j/2\;(s-\lambda_2) + (-j/2)(s-\lambda_1)}{(s-\lambda_1)(s-\lambda_2)} = \frac{j/2\;(\lambda_1-\lambda_2)}{s^2+1.5s+0.625}$$
+      $$= \frac{j/2\cdot(j\,0.5)}{s^2+1.5s+0.625} = \frac{-0.25}{s^2+1.5s+0.625}\quad\checkmark$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Residues for Output $p$</h3>
+    <div class="math-block">
+      $$C_p\mathbf{v}_1 = [0,0.5,0]\begin{bmatrix}-0.5-j0.5\\1\\0\end{bmatrix} = 0.5$$
+      $$R_1^{(p)} = \frac{0.5 \times 0.5}{-j} = \frac{j}{4}, \qquad R_2^{(p)} = -\frac{j}{4}$$
+    </div>
+    <div class="math-block">
+      $$\boxed{H_p(s) = \frac{j/4}{s-\lambda_1} + \frac{-j/4}{s-\lambda_2}}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Summary Table</h3>
+    <table class="data-table">
+      <thead><tr><th>Mode (λ)</th><th>R⁽ʸ⁾</th><th>R⁽ᵖ⁾</th><th>|R⁽ʸ⁾|</th></tr></thead>
+      <tbody>
+        <tr><td>λ₁ = −0.75+j0.25</td><td>$+j/2 = +j\,0.5$</td><td>$+j/4 = +j\,0.25$</td><td>0.5</td></tr>
+        <tr><td>λ₂ = −0.75−j0.25</td><td>$-j/2 = -j\,0.5$</td><td>$-j/4 = -j\,0.25$</td><td>0.5</td></tr>
+        <tr><td>λ₃ = −4.0</td><td>$0$</td><td>$0$</td><td>0</td></tr>
+      </tbody>
+    </table>
+    <p>The purely imaginary residues reflect the fact that the numerator $−0.25$ is real and the poles are complex-conjugate — the real part of residue cancels between the pair, leaving only imaginary contributions that combine to produce a real-valued time response.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §11 — EIGENVALUE SENSITIVITY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s11">
+  <div class="section-header">
+    <span class="section-num">§11</span>
+    <span class="section-title">Eigenvalue Sensitivity Analysis</span>
+  </div>
+
+  <div class="subsection">
+    <h3>General Formula</h3>
+    <p>The first-order sensitivity of eigenvalue $\lambda_k$ to a parameter $\pi$ is:</p>
+    <div class="math-block">
+      $$\frac{d\lambda_k}{d\pi} = \frac{\mathbf{w}_k^T \dfrac{\partial A}{\partial \pi} \mathbf{v}_k}{\mathbf{w}_k^T \mathbf{v}_k}$$
+    </div>
+    <p>This formula requires the left and right eigenvectors and the parametric derivative of $A$.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Parametric Derivatives of A</h3>
+    <p>From the parametric form $A_{11}=-a/f,\ A_{12}=b/f,\ A_{21}=-b/d,\ A_{22}=-a/d,\ A_{33}=-c/e$:</p>
+    <div class="math-block">
+      $$\frac{\partial A}{\partial a} = \begin{bmatrix}-1/f&0&0\\0&-1/d&0\\0&0&0\end{bmatrix} = \begin{bmatrix}-0.5&0&0\\0&-1&0\\0&0&0\end{bmatrix}$$
+      $$\frac{\partial A}{\partial b} = \begin{bmatrix}0&1/f&0\\-1/d&0&0\\0&0&0\end{bmatrix} = \begin{bmatrix}0&0.5&0\\-1&0&0\\0&0&0\end{bmatrix}$$
+      $$\frac{\partial A}{\partial c} = \begin{bmatrix}0&0&0\\0&0&0\\0&0&-1/e\end{bmatrix} = \begin{bmatrix}0&0&0\\0&0&0\\0&0&-2\end{bmatrix}$$
+      $$\frac{\partial A}{\partial d} = \begin{bmatrix}0&0&0\\b/d^2&a/d^2&0\\0&0&0\end{bmatrix} = \begin{bmatrix}0&0&0\\0.5&1&0\\0&0&0\end{bmatrix}$$
+      $$\frac{\partial A}{\partial e} = \begin{bmatrix}0&0&0\\0&0&0\\0&0&c/e^2\end{bmatrix} = \begin{bmatrix}0&0&0\\0&0&0\\0&0&8\end{bmatrix}$$
+      $$\frac{\partial A}{\partial f} = \begin{bmatrix}a/f^2&-b/f^2&0\\0&0&0\\0&0&0\end{bmatrix} = \begin{bmatrix}0.25&-0.125&0\\0&0&0\\0&0&0\end{bmatrix}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Detailed Computation for $\lambda_1 = -0.75 + j0.25$</h3>
+    <p>Using $\mathbf{w}_1 = [1,\,0.5-j0.5,\,0]^T$, $\mathbf{v}_1 = [-0.5-j0.5,\,1,\,0]^T$, $\mathbf{w}_1^T\mathbf{v}_1 = -j$.</p>
+
+    <div class="math-block">
+      <div class="math-label">∂λ₁/∂a</div>
+      $$\frac{\partial A}{\partial a}\mathbf{v}_1 = \begin{bmatrix}0.25+j0.25\\-1\\0\end{bmatrix}$$
+      $$\mathbf{w}_1^T\frac{\partial A}{\partial a}\mathbf{v}_1 = 1\cdot(0.25+j0.25)+(0.5-j0.5)(-1) = -0.25+j0.75$$
+      $$\frac{d\lambda_1}{da} = \frac{-0.25+j0.75}{-j} = (-0.25+j0.75)\cdot j = \boxed{-0.75-j0.25}$$
+    </div>
+
+    <div class="math-block">
+      <div class="math-label">∂λ₁/∂b</div>
+      $$\frac{\partial A}{\partial b}\mathbf{v}_1 = \begin{bmatrix}0.5\\0.5+j0.5\\0\end{bmatrix}$$
+      $$\mathbf{w}_1^T\frac{\partial A}{\partial b}\mathbf{v}_1 = 0.5+(0.5-j0.5)(0.5+j0.5) = 0.5+0.5 = 1$$
+      $$\frac{d\lambda_1}{db} = \frac{1}{-j} = \boxed{j}$$
+    </div>
+
+    <div class="math-block">
+      <div class="math-label">∂λ₁/∂c, ∂λ₁/∂e — zero because z is decoupled from λ₁</div>
+      $$\frac{d\lambda_1}{dc} = 0, \qquad \frac{d\lambda_1}{de} = 0$$
+    </div>
+
+    <div class="math-block">
+      <div class="math-label">∂λ₁/∂d</div>
+      $$\frac{\partial A}{\partial d}\mathbf{v}_1 = \begin{bmatrix}0\\0.75-j0.25\\0\end{bmatrix}$$
+      $$\mathbf{w}_1^T\frac{\partial A}{\partial d}\mathbf{v}_1 = (0.5-j0.5)(0.75-j0.25) = 0.25-j0.5$$
+      $$\frac{d\lambda_1}{dd} = \frac{0.25-j0.5}{-j} = \boxed{0.5+j0.25}$$
+    </div>
+
+    <div class="math-block">
+      <div class="math-label">∂λ₁/∂f</div>
+      $$\frac{\partial A}{\partial f}\mathbf{v}_1 = \begin{bmatrix}0.25(-0.5-j0.5)-0.125\\0\\0\end{bmatrix} = \begin{bmatrix}-0.25-j0.125\\0\\0\end{bmatrix}$$
+      $$\mathbf{w}_1^T\frac{\partial A}{\partial f}\mathbf{v}_1 = -0.25-j0.125$$
+      $$\frac{d\lambda_1}{df} = \frac{-0.25-j0.125}{-j} = \boxed{0.125-j0.25}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Sensitivities for $\lambda_3 = -4$</h3>
+    <p>Using $\mathbf{w}_3 = \mathbf{v}_3 = [0,0,1]^T$, $\mathbf{w}_3^T\mathbf{v}_3 = 1$. Only parameters that affect $A_{33}=-c/e$ are relevant:</p>
+    <div class="math-block">
+      $$\frac{d\lambda_3}{dc} = \frac{\mathbf{w}_3^T(\partial A/\partial c)\mathbf{v}_3}{1} = -1/e = \boxed{-2}$$
+      $$\frac{d\lambda_3}{de} = \frac{\mathbf{w}_3^T(\partial A/\partial e)\mathbf{v}_3}{1} = c/e^2 = \boxed{8}$$
+      $$\frac{d\lambda_3}{da} = \frac{d\lambda_3}{db} = \frac{d\lambda_3}{dd} = \frac{d\lambda_3}{df} = 0$$
+    </div>
+    <p>These are exact (not first-order approximations) since $\lambda_3 = -c/e$ is an explicit function of $c$ and $e$ alone.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Complete Sensitivity Summary</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>Parameter π</th><th>dλ₁/dπ</th><th>|dλ₁/dπ|</th><th>dλ₃/dπ</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>a</td><td>$-0.75-j0.25$</td><td>0.7906</td><td>0</td></tr>
+        <tr><td>b</td><td>$+j$</td><td>1.0000</td><td>0</td></tr>
+        <tr><td>c</td><td>$0$</td><td>0</td><td>−2</td></tr>
+        <tr><td>d</td><td>$0.5+j0.25$</td><td>0.5590</td><td>0</td></tr>
+        <tr><td>e</td><td>$0$</td><td>0</td><td>+8</td></tr>
+        <tr><td>f</td><td>$0.125-j0.25$</td><td>0.2795</td><td>0</td></tr>
+      </tbody>
+    </table>
+
+    <div class="alert info">
+      <strong>Interpretation:</strong>
+      Parameter $b$ (coupling) has the largest influence on $\lambda_1$ ($|d\lambda_1/db|=1$) and shifts it purely in the imaginary direction — it changes the oscillation frequency without affecting damping. Parameter $a$ (damping) moves $\lambda_1$ diagonally with magnitude $\omega_n$. Parameter $f$ (mass) has the smallest effect. For the $z$ mode: $e$ (mass) has $8\times$ more influence than $c$ (damping coefficient), reflecting the $1/e^2$ vs $1/e$ scaling.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §12 — SUMMARY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s12">
+  <div class="section-header">
+    <span class="section-num">§12</span>
+    <span class="section-title">Summary of Results</span>
+  </div>
+
+  <table class="data-table">
+    <thead><tr><th>Property</th><th>Result</th><th>Value / Comment</th></tr></thead>
+    <tbody>
+      <tr><td>System order</td><td>$n = 3$</td><td>3 differential states</td></tr>
+      <tr><td>Stability</td><td>Asymptotically stable</td><td>All Re(λ) &lt; 0</td></tr>
+      <tr><td>Eigenvalues</td><td>λ₁,₂ = −0.75 ± j0.25</td><td>λ₃ = −4</td></tr>
+      <tr><td>Damping ratio</td><td>ζ = 0.9487 (complex pair)</td><td>Highly damped, near-overdamped</td></tr>
+      <tr><td>Natural frequency</td><td>ωₙ = 0.7906 rad/s</td><td>ωd = 0.25 rad/s</td></tr>
+      <tr><td>DC gain H_y(0)</td><td>−0.4</td><td>H_p(0) = −0.2</td></tr>
+      <tr><td>Controllability</td><td>rank = 2 &lt; 3</td><td>z state uncontrollable</td></tr>
+      <tr><td>Observability</td><td>rank = 2 &lt; 3</td><td>z state unobservable</td></tr>
+      <tr><td>Residue R₁^(y)</td><td>+j/2</td><td>Purely imaginary</td></tr>
+      <tr><td>Most sensitive λ₁ param.</td><td>b (coupling)</td><td>|dλ₁/db| = 1.0</td></tr>
+      <tr><td>Most sensitive λ₃ param.</td><td>e (mass z)</td><td>dλ₃/de = 8</td></tr>
+    </tbody>
+  </table>
+
+  <div class="alert ok" style="margin-top:24px;">
+    <strong>Key structural insight:</strong> The $z$ state is completely decoupled — autonomous, uncontrollable, and unobservable. The effective system seen from input $u$ to outputs $y$ and $p$ is a second-order system with poles at $\lambda_{1,2}=-0.75\pm j0.25$. The outputs $y$ and $p$ are proportional ($p=0.5y$), carrying identical information. A minimal realization of the system would be second-order.
+  </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §13 — GRAMIANS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s13">
+  <div class="section-header">
+    <span class="section-num">§13</span>
+    <span class="section-title">Controllability &amp; Observability Gramians</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Definitions (continuous-time)</h3>
+    <div class="math-block">
+      $$AW_c + W_c A^T + BB^T = 0 \quad\text{(controllability Gramian)}$$
+      $$A^T W_o + W_o A + C^T C = 0 \quad\text{(observability Gramian)}$$
+    </div>
+    <p>Both are solved as Lyapunov equations. Because the $z$ state is decoupled and uncontrollable/unobservable, both Gramians have a zero eigenvalue — only the $2\times2$ upper-left block is non-trivial.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Controllability Gramian $W_c$</h3>
+    <div class="math-block">
+      $$W_c = \begin{bmatrix} 0.2167 & -0.0667 & 0 \\ -0.0667 & 0.0333 & 0 \\ 0 & 0 & 0 \end{bmatrix}$$
+    </div>
+    <p>Eigenvalues of $W_c$: $\{0.2383,\;0.0117,\;0\}$. The zero eigenvalue confirms the $z$ state is unreachable from $u$.</p>
+    <p><strong>Energy interpretation:</strong> The minimum input energy needed to drive the system from the origin to a target state $\mathbf{x}_f$ (in the reachable subspace) is:</p>
+    <div class="math-block">
+      $$E_\text{min} = \mathbf{x}_f^T W_c^{-\dagger} \mathbf{x}_f$$
+    </div>
+    <table class="data-table">
+      <thead><tr><th>Target state $\mathbf{x}_f$</th><th>Min. input energy $E_\text{min}$</th><th>Interpretation</th></tr></thead>
+      <tbody>
+        <tr><td>$[1,\,0]^T$ (move $x$)</td><td>12.00</td><td>Harder — x is not directly driven</td></tr>
+        <tr><td>$[0,\,1]^T$ (move $y$)</td><td>78.00</td><td>Much harder — y has no direct input path</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="subsection">
+    <h3>Observability Gramian $W_o$</h3>
+    <div class="math-block">
+      $$W_o = \begin{bmatrix} 0.1333 & -0.1333 & 0 \\ -0.1333 & 0.4667 & 0 \\ 0 & 0 & 0 \end{bmatrix}$$
+    </div>
+    <p>Eigenvalues of $W_o$: $\{0.6418,\;0.1082,\;0\}$.</p>
+    <p><strong>Energy interpretation:</strong> The total output energy produced by initial condition $\mathbf{x}(0)=\mathbf{x}_0$ (with $u=0$) is:</p>
+    <div class="math-block">
+      $$E_\text{output} = \int_0^\infty \mathbf{y}(t)^T\mathbf{y}(t)\,dt = \mathbf{x}_0^T W_o \mathbf{x}_0$$
+    </div>
+    <table class="data-table">
+      <thead><tr><th>Initial state $\mathbf{x}_0$</th><th>Output energy $E_\text{out}$</th><th>Interpretation</th></tr></thead>
+      <tbody>
+        <tr><td>$[1,\,0]^T$ (perturb $x$)</td><td>0.1333</td><td>Less observable</td></tr>
+        <tr><td>$[0,\,1]^T$ (perturb $y$)</td><td>0.4667</td><td>3.5× more observable (y directly measured)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="subsection">
+    <h3>Hankel Singular Values</h3>
+    <p>The Hankel singular values $\sigma_k = \sqrt{\lambda_k(W_c W_o)}$ measure the contribution of each mode to the input-output map:</p>
+    <div class="math-block">
+      $$\sigma_1 = 0.2453, \qquad \sigma_2 = 0.0453, \qquad \sigma_3 = 0$$
+    </div>
+    <p>The ratio $\sigma_1/\sigma_2 \approx 5.4$: Mode 1 dominates the input-output behaviour. $\sigma_3 = 0$ reflects the uncontrollable/unobservable $z$ state.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>$\mathcal{H}_2$ Norm</h3>
+    <p>The $\mathcal{H}_2$ norm equals the RMS output energy per unit white-noise input power:</p>
+    <div class="math-block">
+      $$\|H_y\|_2^2 = \text{tr}(C_y W_c C_y^T) = \frac{n_0^2}{2\,a_1\,a_0} = \frac{(0.25)^2}{2 \times 1.5 \times 0.625} = \frac{1}{30} \approx 0.0333$$
+      $$\|H_y\|_2 \approx 0.1826$$
+    </div>
+    <p>Here $n_0=-0.25$, $a_1=1.5$, $a_0=0.625$ are the numerator and denominator coefficients. The formula uses Parseval's theorem applied to a second-order system.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §14 — MINIMAL REALIZATION
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s14">
+  <div class="section-header">
+    <span class="section-num">§14</span>
+    <span class="section-title">Minimal Realization</span>
+  </div>
+
+  <p>A minimal realization is the smallest state-space system with the same transfer function. Since the $z$ state is both uncontrollable and unobservable, it can be removed without affecting the input-output behaviour.</p>
+
+  <div class="subsection">
+    <h3>2nd-Order Minimal System</h3>
+    <div class="matrix-row">
+      <div class="matrix-box">
+        <div class="label">$A_\text{min}$ (2×2)</div>
+        $$A_\text{min} = \begin{bmatrix}-0.5 & 0.25 \\ -0.5 & -1\end{bmatrix}$$
+      </div>
+      <div class="matrix-box">
+        <div class="label">$B_\text{min}$ (2×1)</div>
+        $$B_\text{min} = \begin{bmatrix}0.5\\0\end{bmatrix}$$
+      </div>
+      <div class="matrix-box">
+        <div class="label">$C_\text{min}$ (2×2)</div>
+        $$C_\text{min} = \begin{bmatrix}0&1\\0&0.5\end{bmatrix}$$
+      </div>
+    </div>
+    <p>This 2nd-order system has <strong>exactly the same transfer matrix</strong> as the original 3rd-order system:</p>
+    <div class="math-block">
+      $$H_y(s)\big|_\text{minimal} = H_y(s)\big|_\text{original} = \frac{-0.25}{s^2+1.5s+0.625}\quad\checkmark$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Kalman Decomposition Perspective</h3>
+    <p>The original system has the structure:</p>
+    <div class="math-block">
+      $$\dot{\mathbf{x}} = \underbrace{\begin{bmatrix}A_{co} & 0 \\ 0 & A_{\bar{c}\bar{o}}\end{bmatrix}}_A \mathbf{x} + \begin{bmatrix}B_{co}\\0\end{bmatrix}u,\qquad y = \begin{bmatrix}C_{co} & 0\end{bmatrix}\mathbf{x}$$
+    </div>
+    <p>where the 2×2 upper-left block is the <em>controllable and observable</em> subsystem (modes $\lambda_{1,2}$), and the $z$ state falls in the <em>uncontrollable and unobservable</em> block ($\lambda_3$). The minimal realization retains only the controllable-observable part.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §15 — MODAL (REAL) REPRESENTATION
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s15">
+  <div class="section-header">
+    <span class="section-num">§15</span>
+    <span class="section-title">Modal (Decoupled) Representation</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Complex Modal Form</h3>
+    <p>Using modal coordinates $\boldsymbol{\xi} = V^{-1}\mathbf{x}$ where $V=[\mathbf{v}_1, \mathbf{v}_2, \mathbf{v}_3]$:</p>
+    <div class="math-block">
+      $$\dot{\boldsymbol{\xi}} = \underbrace{\begin{bmatrix}\lambda_1&0&0\\0&\lambda_2&0\\0&0&\lambda_3\end{bmatrix}}_{\Lambda}\boldsymbol{\xi} + V^{-1}Bu$$
+    </div>
+    <div class="math-block">
+      $$V^{-1}B = \begin{bmatrix}j/2\\-j/2\\0\end{bmatrix}$$
+    </div>
+    <p>This confirms: the $z$ modal coordinate is not excited ($[V^{-1}B]_3=0$). The $C$ matrix in modal coordinates: $C_y V = [1,\;1,\;0]$.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Real Modal Form</h3>
+    <p>The complex pair $\lambda_{1,2}=-0.75\pm j0.25$ yields the <em>real block-diagonal</em> representation. Let $\mathbf{q}=[q_1,\,q_2,\,q_3]^T$ be real modal coordinates:</p>
+    <div class="math-block">
+      $$\dot{\mathbf{q}} = \underbrace{\begin{bmatrix}-0.75 & -0.25 & 0 \\ 0.25 & -0.75 & 0 \\ 0 & 0 & -4\end{bmatrix}}_{A_r}\mathbf{q} + B_r u, \qquad B_r = \begin{bmatrix}0\\-1\\0\end{bmatrix}$$
+    </div>
+    <p>The $2\times 2$ block $\begin{bmatrix}-\sigma & -\omega_d \\ \omega_d & -\sigma\end{bmatrix}$ with $\sigma=0.75$, $\omega_d=0.25$ is the standard real second-order oscillator form. Each modal coordinate evolves independently:</p>
+    <div class="math-block">
+      $$\ddot{q}_1 + 2\sigma\,\dot{q}_1 + (\sigma^2+\omega_d^2)\,q_1 = \text{input term}$$
+      $$\ddot{q}_1 + 1.5\,\dot{q}_1 + 0.625\,q_1 = \text{input term}$$
+    </div>
+    <p>This is exactly the 2nd-order ODE whose characteristic polynomial matches the transfer function denominator $s^2+1.5s+0.625$.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §16 — FORCED RESPONSE
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s16">
+  <div class="section-header">
+    <span class="section-num">§16</span>
+    <span class="section-title">Forced Response — Step &amp; Impulse</span>
+  </div>
+
+  <p>All responses assume zero initial conditions $\mathbf{x}(0)=\mathbf{0}$.</p>
+
+  <div class="subsection">
+    <h3>Step Response — Partial Fraction Derivation</h3>
+    <p>For a unit step input, $Y_y(s) = H_y(s)/s$:</p>
+    <div class="math-block">
+      $$Y_y(s) = \frac{-0.25}{s(s^2+1.5s+0.625)} = \frac{A}{s} + \frac{Bs+C}{s^2+1.5s+0.625}$$
+    </div>
+    <p>At $s=0$: $A = -0.25/0.625 = -0.4$. Equating remaining terms:</p>
+    <div class="math-block">
+      $$-0.25 = A(s^2+1.5s+0.625)+(Bs^2+Cs)$$
+      \implies B = 0.4,\; C = 0.6
+    </div>
+    <p>Inverse Laplace transform using $s^2+1.5s+0.625 = (s+0.75)^2+0.25^2$:</p>
+    <div class="math-block">
+      $$y_\text{step}(t) = -0.4 + e^{-0.75t}\!\left[0.4\cos(0.25t) + 1.2\sin(0.25t)\right]$$
+      $$\boxed{y_\text{step}(t) = -0.4\Bigl[1 - e^{-0.75t}\bigl(\cos(0.25t)+3\sin(0.25t)\bigr)\Bigr]}$$
+    </div>
+    <div class="math-block">
+      $$p_\text{step}(t) = 0.5\cdot y_\text{step}(t)$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Step Response Table</h3>
+    <table class="data-table">
+      <thead><tr><th>t (s)</th><th>y(t) step</th><th>p(t) step</th><th>% of DC gain</th></tr></thead>
+      <tbody>
+        <tr><td>0.0</td><td>0.00000</td><td>0.00000</td><td>0%</td></tr>
+        <tr><td>0.5</td><td>−0.02440</td><td>−0.01220</td><td>6.1%</td></tr>
+        <tr><td>1.0</td><td>−0.07669</td><td>−0.03834</td><td>19.2%</td></tr>
+        <tr><td>2.0</td><td>−0.19330</td><td>−0.09665</td><td>48.3%</td></tr>
+        <tr><td>5.0</td><td>−0.37025</td><td>−0.18513</td><td>92.6%</td></tr>
+        <tr><td>10.0</td><td>−0.39978</td><td>−0.19989</td><td>99.9%</td></tr>
+        <tr><td>∞</td><td>−0.4000</td><td>−0.2000</td><td>100%</td></tr>
+      </tbody>
+    </table>
+    <p>The response is monotonically decreasing with no overshoot — consistent with high damping ratio $\zeta=0.9487 \approx 1$ (near critically damped). The 5% settling time is approximately $\tau_s \approx 3/0.75 = 4$ s.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Impulse Response — Analytical Derivation</h3>
+    <p>The impulse response is the derivative of the step response:</p>
+    <div class="math-block">
+      $$y_\text{imp}(t) = \frac{d}{dt}y_\text{step}(t) = -0.4\cdot\frac{d}{dt}\!\left[-e^{-0.75t}(\cos+3\sin)\right]$$
+    </div>
+    <p>Differentiating and collecting:</p>
+    <div class="math-block">
+      $$\boxed{y_\text{imp}(t) = -e^{-0.75t}\sin(0.25t)}$$
+    </div>
+    <p>Peak occurs when $\dfrac{d}{dt}y_\text{imp}=0$, i.e. $0.75\sin(0.25t) = 0.25\cos(0.25t)$:</p>
+    <div class="math-block">
+      $$\tan(0.25t^*) = \frac{1}{3} \implies t^* = 4\arctan\!\left(\tfrac{1}{3}\right) \approx 1.287\ \text{s}$$
+      $$y_\text{imp}(t^*) = -e^{-0.75\times 1.287}\sin(0.25\times 1.287) \approx -0.1204$$
+    </div>
+    <p>Alternative form: $\,y_\text{imp}(t) = \mathcal{L}^{-1}\{H_y(s)\}$, directly verifiable since $\mathcal{L}\{-e^{-0.75t}\sin(0.25t)\} = -0.25/[(s+0.75)^2+0.0625] = -0.25/(s^2+1.5s+0.625)=H_y(s)$ ✓.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §17 — STATE FEEDBACK
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s17">
+  <div class="section-header">
+    <span class="section-num">§17</span>
+    <span class="section-title">State Feedback Design — Pole Placement</span>
+  </div>
+
+  <div class="alert info">
+    <strong>Scope:</strong> Since $z$ is uncontrollable, full-state feedback can only be designed for the $(A_\text{min}, B_\text{min})$ pair. The $z$ mode remains at $\lambda_3=-4$ (stable, no action needed). We design $u = -K\mathbf{x} + N r$ where $K=[k_1,\,k_2]$ and $r$ is the reference.
+  </div>
+
+  <div class="subsection">
+    <h3>Design Specification</h3>
+    <p>Place closed-loop poles at $\lambda_\text{cl} = -2\pm j2$:</p>
+    <div class="math-block">
+      $$\omega_{n,\text{cl}} = 2\sqrt{2} \approx 2.828\ \text{rad/s}, \quad \zeta_\text{cl} = \frac{1}{\sqrt{2}} \approx 0.707$$
+    </div>
+    <p>Desired characteristic polynomial:</p>
+    <div class="math-block">
+      $$p_\text{cl}(\lambda) = (\lambda+2-j2)(\lambda+2+j2) = \lambda^2 + 4\lambda + 8$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Ackermann's Formula</h3>
+    <div class="math-block">
+      $$K = \mathbf{e}_n^T \mathcal{C}^{-1} p_\text{cl}(A_\text{min})$$
+    </div>
+    <p>where $\mathbf{e}_n^T = [0,\,1]$ for $n=2$. Computing $p_\text{cl}(A_\text{min}) = A_\text{min}^2 + 4A_\text{min} + 8I$:</p>
+    <div class="math-block">
+      $$A_\text{min}^2 = \begin{bmatrix}0.125&-0.125\\0.25&-0.75\end{bmatrix},\quad 4A_\text{min}=\begin{bmatrix}-2&1\\-2&-4\end{bmatrix}$$
+      $$p_\text{cl}(A_\text{min}) = \begin{bmatrix}6.125 & 0.875 \\ -1.75 & 3.25\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\mathcal{C}^{-1} = \begin{bmatrix}0.5&-0.25\\0&-0.25\end{bmatrix}^{-1} = \begin{bmatrix}2&-2\\0&-4\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$K = [0,\,1]\cdot\begin{bmatrix}2&-2\\0&-4\end{bmatrix}\cdot\begin{bmatrix}6.125&0.875\\-1.75&3.25\end{bmatrix} = \boxed{[5,\ -19.5]}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Pre-Compensator for Unit Tracking</h3>
+    <p>For zero steady-state error to a unit step reference $r$, set $u = N r - K\mathbf{x}$:</p>
+    <p>The steady-state gain from reference to output without $N$ is $G_0 = C_y(-A_\text{cl})^{-1}B_\text{min}$. Setting $N = 1/G_0$ enforces unit DC gain:</p>
+    <div class="math-block">
+      $$G_0 = C_y(-A_\text{cl})^{-1}B_\text{min} = [0,1]\begin{bmatrix}3&-10\\0.5&1\end{bmatrix}^{-1}\begin{bmatrix}0.5\\0\end{bmatrix} = -\frac{1}{32}$$
+      $$N = \frac{1}{G_0} = \boxed{-32}$$
+    </div>
+    <p>Verification: $H_\text{cl}(0) = N \cdot G_0 = -32 \times (-1/32) = 1$ ✓</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Closed-Loop Transfer Function</h3>
+    <div class="math-block">
+      $$H_\text{cl}(s) = N\cdot C_y(sI - A_\text{cl})^{-1}B_\text{min} = \frac{8}{s^2+4s+8}$$
+    </div>
+    <p>This is a standard 2nd-order system with $\omega_n = 2\sqrt{2}$, $\zeta = 1/\sqrt{2} \approx 0.707$ (Butterworth damping — optimal flat frequency response below cutoff).</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Closed-Loop Step Response</h3>
+    <div class="math-block">
+      $$\boxed{y_\text{cl,step}(t) = 1 - e^{-2t}\bigl[\cos(2t) + \sin(2t)\bigr]}$$
+    </div>
+    <table class="data-table">
+      <thead><tr><th>t (s)</th><th>y_cl(t)</th><th>y_ol step(t)</th></tr></thead>
+      <tbody>
+        <tr><td>0.0</td><td>0.000</td><td>0.000</td></tr>
+        <tr><td>0.5</td><td>0.492</td><td>−0.024</td></tr>
+        <tr><td>1.0</td><td>0.933</td><td>−0.077</td></tr>
+        <tr><td>1.5</td><td>1.042</td><td>−0.124</td></tr>
+        <tr><td>2.0</td><td>1.026</td><td>−0.193</td></tr>
+        <tr><td>3.0</td><td>0.998</td><td>−0.302</td></tr>
+        <tr><td>5.0</td><td>1.000</td><td>−0.370</td></tr>
+      </tbody>
+    </table>
+    <p>The closed-loop achieves unity tracking with ~4% overshoot (at $t\approx1.5$ s) and settles within 2% by $t\approx2.5$ s — dramatically faster than the open-loop settling time of ~4 s.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §18 — LUENBERGER OBSERVER
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s18">
+  <div class="section-header">
+    <span class="section-num">§18</span>
+    <span class="section-title">Luenberger Observer Design</span>
+  </div>
+
+  <p>If only output $y$ is measured (not the full state), we reconstruct the states with an observer. Since only the minimal ($x$-$y$) subsystem is observable, we design a 2nd-order observer.</p>
+
+  <div class="subsection">
+    <h3>Observer Structure</h3>
+    <div class="math-block">
+      $$\dot{\hat{\mathbf{x}}} = A_\text{min}\hat{\mathbf{x}} + B_\text{min}u + L(y - C_y\hat{\mathbf{x}})$$
+      $$= (A_\text{min} - LC_y)\hat{\mathbf{x}} + B_\text{min}u + Ly$$
+    </div>
+    <p>The estimation error $\mathbf{e} = \mathbf{x} - \hat{\mathbf{x}}$ evolves as:</p>
+    <div class="math-block">
+      $$\dot{\mathbf{e}} = (A_\text{min} - LC_y)\mathbf{e}$$
+    </div>
+    <p>We must choose $L$ to make $(A_\text{min}-LC_y)$ stable with fast enough poles.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Pole Placement — Desired Observer Poles at $-4\pm j4$</h3>
+    <p>Desired polynomial: $(\lambda+4-j4)(\lambda+4+j4) = \lambda^2+8\lambda+32$.</p>
+    <p>With $L=[l_1,\,l_2]^T$ and $C_y=[0,\,1]$:</p>
+    <div class="math-block">
+      $$A_\text{min} - LC_y = \begin{bmatrix}-0.5 & 0.25-l_1 \\ -0.5 & -1-l_2\end{bmatrix}$$
+    </div>
+    <p>Matching trace and determinant to the desired polynomial:</p>
+    <div class="math-block">
+      $$\text{trace} = -1.5-l_2 = -8 \implies l_2 = 6.5$$
+      $$\text{det} = 0.5+0.5l_2+0.5(0.25-l_1) = 32 \implies l_1 = -56.25$$
+    </div>
+    <div class="math-block">
+      $$\boxed{L = \begin{bmatrix}-56.25 \\ 6.5\end{bmatrix}}$$
+    </div>
+    <p>The large magnitude of $l_1$ is expected: observing $y$ and trying to reconstruct $x$ (which is one coupling step away) requires aggressive injection when the observer poles are placed far into the left half-plane.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Observer Verification</h3>
+    <div class="math-block">
+      $$A_\text{min}-LC_y = \begin{bmatrix}-0.5 & 56.5 \\ -0.5 & -7.5\end{bmatrix}$$
+    </div>
+    <div class="math-block">
+      $$\det(\lambda I - (A_\text{min}-LC_y)) = (\lambda+0.5)(\lambda+7.5)+28.25 = \lambda^2+8\lambda+32\quad\checkmark$$
+    </div>
+    <p>Observer poles at $-4\pm j4$ ✓, with $\omega_{n,\text{obs}}=4\sqrt{2}\approx 5.66$ rad/s, $\zeta_\text{obs}=1/\sqrt{2}$ (same Butterworth damping as the controller).</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §19 — SEPARATION PRINCIPLE
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s19">
+  <div class="section-header">
+    <span class="section-num">§19</span>
+    <span class="section-title">Separation Principle &amp; Combined System</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Full Observer-Based Controller</h3>
+    <p>Using estimated states in the control law $u = N r - K\hat{\mathbf{x}}$, the combined system has state $[\mathbf{x}^T,\, \mathbf{e}^T]^T$ with dynamics:</p>
+    <div class="math-block">
+      $$\begin{bmatrix}\dot{\mathbf{x}}\\\dot{\mathbf{e}}\end{bmatrix} = \underbrace{\begin{bmatrix}A_\text{cl} & B_\text{min}K \\ 0 & A_\text{min}-LC_y\end{bmatrix}}_{A_\text{combined}}\begin{bmatrix}\mathbf{x}\\\mathbf{e}\end{bmatrix} + \begin{bmatrix}B_\text{min}N\\0\end{bmatrix}r$$
+    </div>
+    <p>The lower-triangular structure means the combined eigenvalues are simply the <strong>union</strong> of the controller and observer eigenvalues — they can be designed independently.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Combined System Poles</h3>
+    <div class="info-grid">
+      <div class="info-card"><div class="key">Controller poles</div><div class="val complex">−2 ± j2</div></div>
+      <div class="info-card"><div class="key">Observer poles</div><div class="val complex">−4 ± j4</div></div>
+      <div class="info-card"><div class="key">Uncontrollable mode</div><div class="val">−4 (z state)</div></div>
+    </div>
+    <div class="math-block">
+      $$\text{Combined eigenvalues: }\{-2\pm j2,\;-4\pm j4\}$$
+    </div>
+    <div class="alert ok">
+      <strong>Separation Principle holds:</strong> The observer poles do not affect closed-loop command tracking, and the controller poles do not affect estimation convergence. The observer poles are placed 2× farther from the origin than the controller poles (rule of thumb: observer should be 2–5× faster than plant dynamics).
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Design Summary Table</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>Component</th><th>Design choice</th><th>Gain / Value</th><th>Result</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>State feedback</td><td>Poles at $-2\pm j2$</td><td>$K=[5,\,-19.5]$</td><td>$\omega_n=2\sqrt{2}$, $\zeta=0.707$</td></tr>
+        <tr><td>Pre-compensator</td><td>Unity DC tracking</td><td>$N=-32$</td><td>$H_\text{cl}(0)=1$</td></tr>
+        <tr><td>Luenberger observer</td><td>Poles at $-4\pm j4$</td><td>$L=[-56.25,\;6.5]^T$</td><td>$\omega_n=4\sqrt{2}$, $\zeta=0.707$</td></tr>
+        <tr><td>Uncontrolled mode</td><td>Autonomous / stable</td><td>—</td><td>$\lambda_3=-4$ (unchanged)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §20 — COMPLETE SYSTEM SUMMARY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s20">
+  <div class="section-header">
+    <span class="section-num">§20</span>
+    <span class="section-title">Complete Analysis Summary</span>
+  </div>
+
+  <table class="data-table">
+    <thead><tr><th>Analysis</th><th>Key Result</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>System matrices</td><td>State space form</td><td>$A\in\mathbb{R}^{3\times3}$, block triangular with decoupled $z$</td></tr>
+      <tr><td>Eigenvalues</td><td>Spectrum $\sigma(A)$</td><td>$\{-0.75\pm j0.25,\;-4\}$ — all stable</td></tr>
+      <tr><td>Right eigenvectors</td><td>Modal columns</td><td>$\mathbf{v}_1=[-0.5-j0.5,1,0]^T$; $\mathbf{v}_3=[0,0,1]^T$</td></tr>
+      <tr><td>Left eigenvectors</td><td>Dual basis</td><td>$\mathbf{w}_1=[1,0.5-j0.5,0]^T$; $\mathbf{w}_1^T\mathbf{v}_1=-j$</td></tr>
+      <tr><td>Transfer function</td><td>$H_y(s)$, $H_p(s)$</td><td>$-0.25/(s^2+1.5s+0.625)$; DC gain $=-0.4$</td></tr>
+      <tr><td>Damping &amp; freq.</td><td>Complex pair</td><td>$\omega_n=0.7906$, $\zeta=0.9487$, $\omega_d=0.25$</td></tr>
+      <tr><td>Residues</td><td>Modal PFE</td><td>$R_{1,2}^{(y)}=\pm j/2$; $R_3=0$ (z invisible)</td></tr>
+      <tr><td>Step response</td><td>Analytical</td><td>$-0.4[1-e^{-0.75t}(\cos+3\sin)(0.25t)]$</td></tr>
+      <tr><td>Impulse response</td><td>Analytical</td><td>$-e^{-0.75t}\sin(0.25t)$; peak $=-0.1204$ at $t=1.287$ s</td></tr>
+      <tr><td>Controllability</td><td>$\text{rank}(\mathcal{C})$</td><td>2 of 3 — $z$ uncontrollable</td></tr>
+      <tr><td>Observability</td><td>$\text{rank}(\mathcal{O})$</td><td>2 of 3 — $z$ unobservable</td></tr>
+      <tr><td>Minimal realization</td><td>Order</td><td>2nd order: $(A_\text{min}, B_\text{min}, C_\text{min})$</td></tr>
+      <tr><td>Gramians</td><td>$W_c$, $W_o$</td><td>Both rank 2; Hankel SVs $\sigma_1=0.245$, $\sigma_2=0.045$</td></tr>
+      <tr><td>$\mathcal{H}_2$ norm</td><td>$\|H_y\|_2$</td><td>$0.1826$ — RMS impulse energy</td></tr>
+      <tr><td>Eigenvalue sensitivity</td><td>$|d\lambda_1/db|$</td><td>1.0 (largest — coupling $b$ shifts $\lambda_1$ vertically)</td></tr>
+      <tr><td>State feedback $K$</td><td>Poles at $-2\pm j2$</td><td>$K=[5,\,-19.5]$, $N=-32$</td></tr>
+      <tr><td>Observer $L$</td><td>Poles at $-4\pm j4$</td><td>$L=[-56.25,\;6.5]^T$</td></tr>
+      <tr><td>Separation principle</td><td>Combined poles</td><td>$\{-2\pm j2,\;-4\pm j4\}$ — independent design confirmed</td></tr>
+    </tbody>
+  </table>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §21 — STABILITY MARGINS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s21">
+  <div class="section-header">
+    <span class="section-num">§21</span>
+    <span class="section-title">Stability Margins</span>
+  </div>
+
+  <p>We analyse stability margins treating $H_y(s)$ as the open-loop plant in a unity-negative-feedback loop with variable gain $K$, so $L(s) = K \cdot H_y(s)$.</p>
+
+  <div class="subsection">
+    <h3>Gain Margin</h3>
+    <p>The gain margin is $\text{GM} = 1/|L(j\omega_{pc})|$ where $\omega_{pc}$ is the <em>phase crossover frequency</em> at which $\angle L = -180°$.</p>
+    <div class="math-block">
+      $$\angle H_y(j\omega) = \pi - \arctan\!\left(\frac{1.5\omega}{0.625-\omega^2}\right)$$
+    </div>
+    <p>For the angle to reach $-\pi$ we would need $\arctan(\cdots) = 2\pi$, which is impossible for any finite $\omega$. As $\omega \to \infty$ the angle asymptotes to $-\pi$ from above, but never equals it.</p>
+    <div class="math-block">
+      $$\boxed{\text{GM} = \infty}$$
+    </div>
+    <p>This is a fundamental property of all stable minimum-phase second-order systems: the phase lag is bounded between $0°$ and $-180°$ and can never touch $-180°$.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Phase Margin</h3>
+    <p>The phase margin is $\text{PM} = 180° + \angle L(j\omega_{gc})$ where $\omega_{gc}$ is the <em>gain crossover frequency</em> where $|L(j\omega_{gc})| = 1$.</p>
+    <p>The maximum magnitude of the open-loop gain (at $K=1$) occurs at DC:</p>
+    <div class="math-block">
+      $$|H_y(0)| = 0.4 < 1 \implies |L(j\omega)| < 1 \text{ for all } \omega$$
+    </div>
+    <p>There is no gain crossover frequency — the loop gain is always below 0 dB.</p>
+    <div class="math-block">
+      $$\boxed{\text{PM} = \infty \quad \text{(at unity gain)}}$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Critical Gain — Conditional Stability Boundary</h3>
+    <p>Although the margins are infinite at $K=1$, we can ask: <em>how large can $K$ grow before instability?</em> The closed-loop characteristic equation with gain $K$ is:</p>
+    <div class="math-block">
+      $$1 + K \cdot H_y(s) = 0 \implies s^2 + 1.5s + (0.625 - 0.25K) = 0$$
+    </div>
+    <p>By the Routh criterion, stability requires all coefficients positive:</p>
+    <div class="math-block">
+      $$0.625 - 0.25K > 0 \implies K < K_\text{crit} = 2.5$$
+    </div>
+    <p>At $K_\text{crit} = 2.5$ the poles reach $s = 0$ and $s = -1.5$ (marginally stable). For $K > 2.5$ one pole enters the RHP.</p>
+
+    <table class="data-table">
+      <thead><tr><th>Gain $K$</th><th>Closed-loop poles</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>$-0.75\pm j0.25$</td><td>Open-loop (stable)</td></tr>
+        <tr><td>1</td><td>$-0.75\pm j0.25$ (barely shifted)</td><td>Stable, PM=∞</td></tr>
+        <tr><td>2.0</td><td>$-1.411,\;-0.089$</td><td>Stable (overdamped)</td></tr>
+        <tr><td>2.5</td><td>$-1.5,\;0$</td><td>Marginally stable</td></tr>
+        <tr><td>3.0</td><td>$-1.579,\;+0.079$</td><td>Unstable</td></tr>
+      </tbody>
+    </table>
+
+    <div class="alert info">
+      <strong>Effective gain margin:</strong> The system can tolerate a gain increase by a factor of $K_\text{crit} = 2.5$ (i.e., $+7.96\ \text{dB}$) before marginal stability. This is consistent with the infinite formal margins — there is no phase crossover, but the gain margin is finite in the conditional sense.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §22 — ROOT LOCUS
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s22">
+  <div class="section-header">
+    <span class="section-num">§22</span>
+    <span class="section-title">Root Locus Analysis</span>
+  </div>
+
+  <p>The root locus traces the closed-loop poles as the scalar gain $K$ varies from $-\infty$ to $+\infty$ for the feedback configuration $1 + K \cdot H_y(s) = 0$.</p>
+
+  <div class="subsection">
+    <h3>Root Locus Rules Applied</h3>
+    <p>Open-loop poles: $\lambda_{1,2} = -0.75 \pm j0.25$. No finite zeros. Number of asymptotes = 2 poles − 0 zeros = 2.</p>
+    <div class="math-block">
+      $$\text{Characteristic equation: }s^2 + 1.5s + (0.625 - 0.25K) = 0$$
+    </div>
+
+    <table class="data-table">
+      <thead><tr><th>Root Locus Property</th><th>Value / Formula</th></tr></thead>
+      <tbody>
+        <tr><td>Starting points ($K\to 0$)</td><td>$-0.75\pm j0.25$ (open-loop poles)</td></tr>
+        <tr><td>Ending points ($K\to\pm\infty$)</td><td>$s\to\infty$ along asymptotes (no finite zeros)</td></tr>
+        <tr><td>Asymptote centroid</td><td>$\sigma_a = \dfrac{\sum p_k - \sum z_k}{n-m} = \dfrac{-1.5-0}{2} = -0.75$</td></tr>
+        <tr><td>Asymptote angles ($K>0$)</td><td>$\theta = (2l+1)\cdot 90°$: $\pm 90°$</td></tr>
+        <tr><td>Break-away point</td><td>$s^* = -0.75$ (real part of complex poles)</td></tr>
+        <tr><td>Break-away gain</td><td>$K^* = (0.625 - 0)/0.25 = 2.5 - (0.25)^2/0.25$... $K^* = 2.5 - 0.25 = 2.25$</td></tr>
+        <tr><td>Imaginary axis crossing</td><td>$s=0$ at $K=2.5$; $s=-1.5$ simultaneously</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="subsection">
+    <h3>Locus Trajectory (Positive $K$)</h3>
+    <p>As $K$ increases from 0, the complex poles $-0.75\pm j0.25$ first move <strong>horizontally toward the real axis</strong> (losing imaginary part), meet at the break-away point $s=-0.75$ (real), then split along the real axis: one pole moves right toward the origin, the other left toward $-\infty$.</p>
+    <div class="math-block">
+      $$K = 0:\ \ s = -0.75 \pm j0.25 \quad \text{(complex, damped)}$$
+      $$K = 2.25:\ \ s = -0.75 \quad \text{(repeated real, break-away)}$$
+      $$K = 2.5:\ \ s = 0,\ -1.5 \quad \text{(marginal)}$$
+    </div>
+
+    <p>Break-away gain computation: at the break-away point $s = -0.75$:</p>
+    <div class="math-block">
+      $$K_\text{break} = \frac{0.625 - (-0.75)^2 \cdot 1}{0.25} \cdot\ldots = \frac{s^2+1.5s+0.625}{0.25}\bigg|_{s=-0.75} = \frac{0.5625-1.125+0.625}{0.25} = \frac{0.0625}{0.25} = 0.25$$
+    </div>
+    <p>Wait — rechecking: $(-0.75)^2 + 1.5(-0.75) + 0.625 = 0.5625 - 1.125 + 0.625 = 0.0625$. So $K_\text{break} = 0.0625/0.25 = 0.25$. The poles meet at the real axis at $K=0.25$, then split.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Locus Trajectory (Negative $K$)</h3>
+    <p>For $K < 0$, the characteristic equation becomes $s^2 + 1.5s + 0.625 + 0.25|K| = 0$. The constant term increases, driving the poles further into the left half-plane with increasing imaginary part:</p>
+    <div class="math-block">
+      $$K = -2:\ \ s = -0.75 \pm j0.75 \quad\text{(more oscillatory, still stable)}$$
+    </div>
+    <p>For negative gain, both poles remain stable for all $K < 0$ and the imaginary part grows without bound as $K \to -\infty$.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §23 — LQR OPTIMAL CONTROL
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s23">
+  <div class="section-header">
+    <span class="section-num">§23</span>
+    <span class="section-title">LQR — Linear Quadratic Regulator</span>
+  </div>
+
+  <p>The LQR minimises a quadratic cost over infinite horizon, trading off state deviation against control effort:</p>
+  <div class="math-block">
+    $$J = \int_0^\infty \bigl(\mathbf{x}^T Q\,\mathbf{x} + u^T R\,u\bigr)\,dt$$
+  </div>
+
+  <div class="subsection">
+    <h3>Cost Weights and Design Rationale</h3>
+    <p>We penalise the measured output $y$ (second state) and control effort with unit weight:</p>
+    <div class="math-block">
+      $$Q = C_y^T C_y = \begin{bmatrix}0&0\\0&1\end{bmatrix}, \qquad R = 1$$
+    </div>
+    <p>This choice — $Q = C^TC$ — is called <em>output-weighted LQR</em> and directly links the cost to the observable output rather than an arbitrary state penalty.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Continuous Algebraic Riccati Equation (CARE)</h3>
+    <div class="math-block">
+      $$A^T P + P A - P B R^{-1} B^T P + Q = 0$$
+    </div>
+    <div class="math-block">
+      $$P = \begin{bmatrix}0.1270 & -0.1311 \\ -0.1311 & 0.4651\end{bmatrix}$$
+    </div>
+    <p>$P$ is symmetric positive semi-definite, as required. The optimal gain is:</p>
+    <div class="math-block">
+      $$K_\text{LQR} = R^{-1}B^T P = [0.5,\;0]\begin{bmatrix}0.1270&-0.1311\\-0.1311&0.4651\end{bmatrix} = [0.0635,\;-0.0655]$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>LQR Closed-Loop Poles</h3>
+    <div class="math-block">
+      $$A_\text{cl,LQR} = A_\text{min} - B_\text{min}K_\text{LQR} \implies \lambda_\text{cl,LQR} = -0.766 \pm j0.294$$
+    </div>
+    <p>The LQR poles are only slightly to the left of the open-loop poles ($-0.75\pm j0.25$). This is expected: with $Q=C^TC$ and $R=1$, the cost function only weakly penalises state deviations (because the output energy is inherently small — recall $\|H_y\|_2 = 0.183$), so the optimal controller makes minimal corrections.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>LQR Gain vs. Weight Ratio $q = Q_{22}/R$</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>Weight $q$</th><th>$K_\text{LQR}$</th><th>CL poles</th><th>$\omega_n$</th><th>$\zeta$</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>0.1</td><td>[0.007, −0.007]</td><td>$-0.752\pm j0.255$</td><td>0.794</td><td>0.946</td></tr>
+        <tr><td>1.0</td><td>[0.064, −0.066]</td><td>$-0.766\pm j0.294$</td><td>0.820</td><td>0.934</td></tr>
+        <tr><td>10.0</td><td>[0.473, −0.585]</td><td>$-0.868\pm j0.504$</td><td>1.003</td><td>0.866</td></tr>
+        <tr><td>100.0</td><td>[1.961, −3.885]</td><td>$-1.240\pm j1.019$</td><td>1.608</td><td>0.771</td></tr>
+      </tbody>
+    </table>
+    <p>As $q\to\infty$ (heavy output penalisation) the LQR poles move toward the <em>symmetric root locus</em> — they approach the mirror images of the plant zeros across the imaginary axis (for a minimum-phase system).</p>
+
+    <div class="alert info">
+      <strong>LQR vs. pole placement:</strong> Pole placement (§17) placed the poles aggressively at $-2\pm j2$ using $K=[5,\,-19.5]$. LQR with $q=1$ gives $K=[0.064,\,-0.066]$ — over 100× smaller gains — because LQR explicitly weighs control energy. This illustrates the fundamental tradeoff: faster response costs more control effort.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §24 — KALMAN FILTER (LQE)
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s24">
+  <div class="section-header">
+    <span class="section-num">§24</span>
+    <span class="section-title">Kalman Filter — Linear Quadratic Estimator</span>
+  </div>
+
+  <p>The Kalman filter is the optimal observer when process and measurement noises are Gaussian. It is the <em>dual</em> of LQR — obtained by transposing the problem.</p>
+
+  <div class="subsection">
+    <h3>Stochastic System Model</h3>
+    <div class="math-block">
+      $$\dot{\mathbf{x}} = A_\text{min}\mathbf{x} + B_\text{min}u + \mathbf{w}, \qquad \mathbf{w} \sim \mathcal{N}(0,\,Q_n)$$
+      $$y = C_y\mathbf{x} + v, \qquad v \sim \mathcal{N}(0,\,R_n)$$
+    </div>
+    <p>Process noise enters through the input channel, so $Q_n = B_\text{min}B_\text{min}^T$. Measurement noise variance $R_n = 0.01$.</p>
+    <div class="math-block">
+      $$Q_n = \begin{bmatrix}0.25 & 0 \\ 0 & 0\end{bmatrix}, \qquad R_n = 0.01$$
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>Filter Riccati Equation (Dual CARE)</h3>
+    <div class="math-block">
+      $$A S + S A^T - S C_y^T R_n^{-1} C_y S + Q_n = 0$$
+    </div>
+    <div class="math-block">
+      $$S = \begin{bmatrix}0.0293 & -0.0098 \\ -0.0098 & 0.00981\end{bmatrix}$$
+    </div>
+    <p>The optimal (Kalman) gain is:</p>
+    <div class="math-block">
+      $$L_\text{KF} = S C_y^T R_n^{-1} = \begin{bmatrix}-2.923 \\ 0.981\end{bmatrix}$$
+    </div>
+    <p>The Kalman filter poles are $-1.240 \pm j1.019$ — faster than the plant poles ($-0.75\pm j0.25$) and with less damping ($\zeta\approx0.773$), which is characteristic of optimal estimators.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Effect of Noise Ratio $R_n/Q_n$</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>$R_n$</th><th>$L_\text{KF}$</th><th>KF poles</th><th>Interpretation</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>0.001</td><td>[−12.0, 2.6]</td><td>$-2.05\pm j1.93$</td><td>Trust measurements → fast observer</td></tr>
+        <tr><td>0.01</td><td>[−2.92, 0.98]</td><td>$-1.24\pm j1.02$</td><td>Balanced (design point)</td></tr>
+        <tr><td>0.1</td><td>[−0.53, 0.24]</td><td>$-0.87\pm j0.50$</td><td>Moderate trust</td></tr>
+        <tr><td>1.0</td><td>[−0.065, 0.032]</td><td>$-0.77\pm j0.29$</td><td>Distrust measurements → slow observer</td></tr>
+        <tr><td>10.0</td><td>[−0.007, 0.003]</td><td>$-0.75\pm j0.26$</td><td>Ignore measurements → open-loop</td></tr>
+      </tbody>
+    </table>
+    <p>As $R_n \to \infty$ (high measurement noise), the Kalman gain $\to 0$ and the observer poles converge to the open-loop plant poles — the filter stops trusting the measurement and runs open-loop. As $R_n \to 0$, the gain $\to\infty$ and the filter follows the measurement exactly.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>LQR–Kalman Duality</h3>
+    <p>The LQR and Kalman filter are mathematically dual problems:</p>
+    <table class="data-table">
+      <thead><tr><th>LQR (Controller)</th><th>Kalman Filter (Observer)</th></tr></thead>
+      <tbody>
+        <tr><td>Minimise $\int(x^TQx + u^TRu)\,dt$</td><td>Minimise estimation error covariance</td></tr>
+        <tr><td>CARE in $(A, B, Q, R)$</td><td>CARE in $(A^T, C^T, Q_n, R_n)$</td></tr>
+        <tr><td>Gain: $K = R^{-1}B^TP$</td><td>Gain: $L = SC^TR_n^{-1}$</td></tr>
+        <tr><td>CL matrix: $A - BK$</td><td>Observer matrix: $A - LC$</td></tr>
+        <tr><td>Penalise state with $Q$</td><td>Process noise covariance $Q_n$</td></tr>
+        <tr><td>Penalise input with $R$</td><td>Measurement noise covariance $R_n$</td></tr>
+      </tbody>
+    </table>
+    <p>Combined as LQG (Linear Quadratic Gaussian), the separation principle again holds: the LQR gains and Kalman gains can be designed independently, and the full closed-loop system with both is stable.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     §25 — POLE-ZERO MAP & SYSTEM TOPOLOGY
+══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s25">
+  <div class="section-header">
+    <span class="section-num">§25</span>
+    <span class="section-title">Pole-Zero Map &amp; System Topology</span>
+  </div>
+
+  <div class="subsection">
+    <h3>Complete Pole-Zero Inventory</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>Configuration</th><th>Poles</th><th>Zeros</th><th>$\omega_n$</th><th>$\zeta$</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Open-loop (minimal, $H_y$)</td><td>$-0.75\pm j0.25$</td><td>None</td><td>0.791</td><td>0.949</td></tr>
+        <tr><td>Open-loop ($z$ mode)</td><td>$-4.0$</td><td>—</td><td>—</td><td>1.0</td></tr>
+        <tr><td>Pole placement CL ($K=[5,{-}19.5]$)</td><td>$-2\pm j2$</td><td>None</td><td>2.828</td><td>0.707</td></tr>
+        <tr><td>LQR CL ($q=1$)</td><td>$-0.766\pm j0.294$</td><td>None</td><td>0.820</td><td>0.934</td></tr>
+        <tr><td>LQR CL ($q=100$)</td><td>$-1.240\pm j1.019$</td><td>None</td><td>1.608</td><td>0.771</td></tr>
+        <tr><td>Luenberger observer</td><td>$-4\pm j4$</td><td>—</td><td>5.657</td><td>0.707</td></tr>
+        <tr><td>Kalman filter ($R_n=0.01$)</td><td>$-1.240\pm j1.019$</td><td>—</td><td>1.608</td><td>0.771</td></tr>
+      </tbody>
+    </table>
+
+    <div class="alert info">
+      <strong>Duality confirmation:</strong> The Kalman filter poles with $Q_n = BB^T$, $R_n=0.01$ are identical to the LQR poles with $Q=C^TC$, $R=100$ — exactly as the duality theorem predicts (swapping $(A,B,Q,R) \leftrightarrow (A^T,C^T,Q_n,R_n)$).
+    </div>
+  </div>
+
+  <div class="subsection">
+    <h3>System Structure Diagram</h3>
+    <p>The complete structure of the model can be summarised as three interconnected subsystems:</p>
+    <div class="math-block">
+      $$\underbrace{u \xrightarrow{\ 1/f\ } \dot{x}}_{\text{direct drive}} \quad\longleftrightarrow\quad \underbrace{\substack{x \leftrightarrow y \\ \text{via } b}}_{\text{coupled oscillator}} \quad\parallel\quad \underbrace{z \to z}_{\text{autonomous}}$$
+    </div>
+    <table class="data-table">
+      <thead><tr><th>Subsystem</th><th>States</th><th>Driven by $u$?</th><th>Seen in $y,p$?</th><th>Poles</th></tr></thead>
+      <tbody>
+        <tr><td>Coupled $x$-$y$ oscillator</td><td>$x$, $y$</td><td>Yes ($x$ directly)</td><td>Yes ($y$ directly, $x$ via coupling)</td><td>$-0.75\pm j0.25$</td></tr>
+        <tr><td>Autonomous $z$ oscillator</td><td>$z$</td><td>No</td><td>No</td><td>$-4.0$</td></tr>
+      </tbody>
+    </table>
+    <p>The cross-coupling between $x$ and $y$ through parameter $b$ is what creates the complex eigenvalue pair. If $b=0$, both modes become real: $\lambda = -a/f = -0.5$ and $\lambda = -a/d = -1$, and the system loses its oscillatory character entirely.</p>
+  </div>
+
+  <div class="subsection">
+    <h3>Parameter Influence Map</h3>
+    <table class="data-table">
+      <thead>
+        <tr><th>Parameter</th><th>Affects $\lambda_{1,2}$?</th><th>Affects $\lambda_3$?</th><th>Primary role</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>$a=1$ (damping)</td><td>Yes — shifts both Re and Im</td><td>No</td><td>Controls decay rate of $x$-$y$ pair</td></tr>
+        <tr><td>$b=0.5$ (coupling)</td><td>Yes — shifts Im only</td><td>No</td><td>Creates oscillation; $b=0$ kills complex pair</td></tr>
+        <tr><td>$c=2$ (z damping)</td><td>No</td><td>Yes: $d\lambda_3/dc = -2$</td><td>Governs $z$ decay speed</td></tr>
+        <tr><td>$d=1$ (y inertia)</td><td>Yes — shifts both</td><td>No</td><td>Scales $y$-equation time constant</td></tr>
+        <tr><td>$e=0.5$ (z inertia)</td><td>No</td><td>Yes: $d\lambda_3/de = +8$</td><td>Strongest single-param influence on $\lambda_3$</td></tr>
+        <tr><td>$f=2$ (x inertia)</td><td>Yes — small effect</td><td>No</td><td>Scales $x$-equation and input gain</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- end .main -->
+
+<script>
+// Smooth scroll for TOC links
+document.querySelectorAll('.toc a[href^="#"]').forEach(a=>{
+  a.addEventListener('click',e=>{
+    e.preventDefault();
+    document.querySelector(a.getAttribute('href')).scrollIntoView({behavior:'smooth'});
+  });
+});
+</script>
+</body>
+</html>

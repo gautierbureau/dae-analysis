@@ -1103,10 +1103,3 @@ export default function Ch6() {
     </div>
   );
 }
-export default function Ch6() {
-  return (
-    <div style={{padding:24,color:K.text,fontFamily:"monospace"}}>
-      Ch6 — SMIB + AVR + PSS — work in progress
-    </div>
-  );
-}

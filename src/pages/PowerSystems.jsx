@@ -3,6 +3,7 @@ import Ch2 from './ps/Ch2.jsx';
 import Ch3 from './ps/Ch3.jsx';
 import Ch4 from './ps/Ch4.jsx';
 import Ch5 from './ps/Ch5.jsx';
+import Ch6 from './ps/Ch6.jsx';
 
 // ═══════════════════════════════════════════════════════════════════
 //  PALETTE
@@ -1143,6 +1144,7 @@ export default function PowerSystems() {
           { id: 'ch3', label: 'Ch.3 — 6th Order Salient Pole' },
           { id: 'ch4', label: 'Ch.4 — TGOV1 Governor' },
           { id: 'ch5', label: 'Ch.5 — SEXS Exciter/AVR' },
+          { id: 'ch6', label: 'Ch.6 — Lead-Lag PSS' },
         ].map(({ id, label }) => (
           <button key={id} onClick={() => setChapter(id)} style={{
             background: chapter === id ? K.surf : 'transparent',
@@ -1259,6 +1261,7 @@ export default function PowerSystems() {
       {chapter === 'ch3' && <Ch3 />}
       {chapter === 'ch4' && <Ch4 />}
       {chapter === 'ch5' && <Ch5 />}
+      {chapter === 'ch6' && <Ch6 />}
     </div>
   );
 }

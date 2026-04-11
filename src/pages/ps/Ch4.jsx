@@ -921,67 +921,311 @@ function SystemPanel4({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  BLOCK DIAGRAM SVG
+// ═══════════════════════════════════════════════════════════════════
+function BlockDiagram({ sys, params }) {
+  const { H, D, R, Tg, f0 } = params;
+  const Ks_str = sys ? f3(sys.Ks) : "Ks";
+  const M_str  = sys ? f4(sys.M)  : "M";
+
+  const W = 720, Ht = 270;
+
+  // Layout constants
+  const ym  = 108; // main forward path y
+  const yD  = 178; // damping feedback y
+  const yR  = 205; // droop feedback y
+  const yKs = 235; // Ks feedback y
+
+  // X positions
+  const xPm0 = 30;
+  const xS1  = 90;                    // Σ₁ droop junction
+  const xGov = 125, xGovR = 240;     // governor box
+  const xS2  = 282;                   // Σ₂ swing junction
+  const xIn  = 318, xInR  = 430;     // inertia box
+  const xDw  = 472;                   // Δω node
+  const xInt = 506, xIntR = 578;     // integrator box
+  const xDl  = 622;                   // δ node
+  const bh   = 44;                    // box height
+
+  // Arrow helper (line + filled triangle head)
+  const Arr = ({ x1, y1, x2, y2, col = "#5a6580", lbl = "", lx, ly }) => {
+    const dx = x2-x1, dy = y2-y1;
+    const len = Math.sqrt(dx*dx+dy*dy);
+    if (len < 2) return null;
+    const nx = dx/len, ny = dy/len;
+    const hw = 4.5;
+    const pts = [
+      `${x2},${y2}`,
+      `${x2 - hw*nx + hw*0.55*ny},${y2 - hw*ny - hw*0.55*nx}`,
+      `${x2 - hw*nx - hw*0.55*ny},${y2 - hw*ny + hw*0.55*nx}`,
+    ].join(' ');
+    return (
+      <g>
+        <line x1={x1} y1={y1} x2={x2-hw*nx} y2={y2-hw*ny} stroke={col} strokeWidth="1.5"/>
+        <polygon points={pts} fill={col}/>
+        {lbl && <text x={lx ?? (x1+x2)/2} y={ly ?? (y1+y2)/2-5}
+          fill={col} fontSize="9" textAnchor="middle">{lbl}</text>}
+      </g>
+    );
+  };
+
+  // Box helper
+  const Box = ({ x, y, w, h, title, sub, col }) => (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx={5}
+        fill="#141720" stroke={col} strokeWidth="1.5"/>
+      <text x={x+w/2} y={y + (sub ? h*0.4 : h/2)} textAnchor="middle"
+        dominantBaseline="middle" fill={col} fontSize="11" fontWeight="600">{title}</text>
+      {sub && <text x={x+w/2} y={y+h*0.72} textAnchor="middle"
+        dominantBaseline="middle" fill="#5a6580" fontSize="9">{sub}</text>}
+    </g>
+  );
+
+  // Junction circle
+  const Junc = ({ x, y, col }) => (
+    <g>
+      <circle cx={x} cy={y} r={15} fill="#1e243a" stroke={col} strokeWidth="1.5"/>
+      <text x={x} y={y+1} textAnchor="middle" dominantBaseline="middle"
+        fill={col} fontSize="13" fontWeight="700">Σ</text>
+    </g>
+  );
+
+  // Dot node
+  const Dot = ({ x, y, col }) => <circle cx={x} cy={y} r={4} fill={col}/>;
+
+  return (
+    <svg viewBox={`0 0 ${W} ${Ht}`}
+      style={{ width:"100%", background:"#161b28", borderRadius:8, display:"block" }}>
+
+      {/* ───── FORWARD PATH ───── */}
+
+      {/* Pm₀ label + arrow → Σ₁ */}
+      <text x={xPm0} y={ym+4} fill={K.amber} fontSize="11" fontWeight="700">Pm₀</text>
+      <Arr x1={xPm0+24} y1={ym} x2={xS1-15} y2={ym} col={K.amber}/>
+
+      {/* Σ₁: droop summing junction */}
+      <Junc x={xS1} y={ym} col={K.orange}/>
+      <text x={xS1-12} y={ym-19} fill={K.muted} fontSize="9" textAnchor="middle">+</text>
+      <text x={xS1-3}  y={ym+26} fill={K.red}   fontSize="9" textAnchor="middle">−</text>
+      <text x={xS1-28} y={ym-6}  fill={K.muted} fontSize="8">droop</text>
+
+      {/* Σ₁ → Governor */}
+      <Arr x1={xS1+15} y1={ym} x2={xGov-1} y2={ym} col={K.muted} lbl="Pm_ref"
+        lx={(xS1+15+xGov)/2} ly={ym-8}/>
+
+      {/* Governor box */}
+      <Box x={xGov} y={ym-bh/2} w={xGovR-xGov} h={bh}
+        title="1/(sTg+1)" sub={`Tg=${Tg} s`} col={K.orange}/>
+
+      {/* Governor → Σ₂ */}
+      <Arr x1={xGovR} y1={ym} x2={xS2-15} y2={ym} col={K.muted} lbl="Pm"
+        lx={(xGovR+xS2-15)/2} ly={ym-8}/>
+
+      {/* Σ₂: swing summing junction */}
+      <Junc x={xS2} y={ym} col={K.blue}/>
+      <text x={xS2-12} y={ym-19} fill={K.muted} fontSize="9" textAnchor="middle">+</text>
+      <text x={xS2+3}  y={ym+26} fill={K.red}   fontSize="9" textAnchor="middle">−</text>
+      <text x={xS2+14} y={ym-19} fill={K.red}   fontSize="9" textAnchor="middle">−</text>
+      <text x={xS2-28} y={ym-8}  fill={K.muted} fontSize="8">swing</text>
+
+      {/* ΔPL disturbance into Σ₂ from above */}
+      <line x1={xS2} y1={ym-15} x2={xS2} y2={ym-36}
+        stroke={K.red} strokeWidth="1.2" strokeDasharray="3,2"/>
+      <polygon points={`${xS2},${ym-15} ${xS2-4},${ym-22} ${xS2+4},${ym-22}`} fill={K.red}/>
+      <text x={xS2+5} y={ym-38} fill={K.red} fontSize="9">−ΔPL</text>
+
+      {/* Σ₂ → Inertia */}
+      <Arr x1={xS2+15} y1={ym} x2={xIn-1} y2={ym} col={K.muted}/>
+
+      {/* Inertia box */}
+      <Box x={xIn} y={ym-bh/2} w={xInR-xIn} h={bh}
+        title="ωs/(2Hs)" sub={`M=${M_str}`} col={K.blue}/>
+
+      {/* Inertia → Δω node */}
+      <Arr x1={xInR} y1={ym} x2={xDw-4} y2={ym} col={K.muted} lbl="Δω"
+        lx={(xInR+xDw)/2} ly={ym-8}/>
+      <Dot x={xDw} y={ym} col={K.green}/>
+
+      {/* Δω → Integrator */}
+      <line x1={xDw} y1={ym} x2={xInt} y2={ym} stroke={K.muted} strokeWidth="1.5"/>
+      <Arr x1={xDw+4} y1={ym} x2={xInt-1} y2={ym} col={K.muted}/>
+
+      {/* Integrator box */}
+      <Box x={xInt} y={ym-bh/2} w={xIntR-xInt} h={bh}
+        title="1/s" sub="" col={K.purple}/>
+
+      {/* Integrator → δ node */}
+      <Arr x1={xIntR} y1={ym} x2={xDl-4} y2={ym} col={K.muted} lbl="δ"
+        lx={(xIntR+xDl)/2} ly={ym-8}/>
+      <Dot x={xDl} y={ym} col={K.amber}/>
+      <text x={xDl+10} y={ym+4} fill={K.amber} fontSize="11" fontWeight="700">δ</text>
+
+      {/* Δω output arrow to right edge */}
+      <line x1={xDl+18} y1={ym} x2={W-12} y2={ym} stroke={K.muted} strokeWidth="1" strokeDasharray="4,3" opacity="0.4"/>
+
+      {/* ───── FEEDBACK PATHS ───── */}
+
+      {/* 1. DAMPING feedback: Δω → D/ωs → −Σ₂ */}
+      {/* Down from Δω node */}
+      <line x1={xDw} y1={ym+4} x2={xDw} y2={yD} stroke={K.green} strokeWidth="1.3"/>
+      {/* Left to below Σ₂ */}
+      <line x1={xDw} y1={yD} x2={xS2} y2={yD} stroke={K.green} strokeWidth="1.3"/>
+      {/* Label box D/ωs */}
+      <rect x={(xS2+xDw)/2-25} y={yD-11} width={50} height={22} rx={3}
+        fill="#141720" stroke={K.green} strokeWidth="1"/>
+      <text x={(xS2+xDw)/2} y={yD+1} textAnchor="middle" dominantBaseline="middle"
+        fill={K.green} fontSize="10">D/ωs</text>
+      {/* Up to Σ₂ */}
+      <Arr x1={xS2} y1={yD} x2={xS2} y2={ym+15} col={K.green}/>
+      <text x={xS2+16} y={(yD+ym)/2} fill={K.green} fontSize="8">damp</text>
+
+      {/* 2. DROOP feedback: Δω → 1/(R·ωs) → −Σ₁ */}
+      {/* Down from Δω node */}
+      <line x1={xDw-2} y1={ym+4} x2={xDw-2} y2={yR} stroke={K.teal} strokeWidth="1.3"/>
+      {/* Left to below Σ₁ */}
+      <line x1={xDw-2} y1={yR} x2={xS1} y2={yR} stroke={K.teal} strokeWidth="1.3"/>
+      {/* Label box 1/(R·ωs) */}
+      <rect x={(xS1+xDw)/2-32} y={yR-11} width={64} height={22} rx={3}
+        fill="#141720" stroke={K.teal} strokeWidth="1"/>
+      <text x={(xS1+xDw)/2} y={yR+1} textAnchor="middle" dominantBaseline="middle"
+        fill={K.teal} fontSize="9">1/(R·ωs)</text>
+      {/* Up to Σ₁ */}
+      <Arr x1={xS1} y1={yR} x2={xS1} y2={ym+15} col={K.teal}/>
+      <text x={xS1-40} y={(yR+ym)/2} fill={K.teal} fontSize="8">droop</text>
+
+      {/* 3. Ks SYNCHRONIZING feedback: δ → Ks → −Σ₂ */}
+      {/* Down from δ node */}
+      <line x1={xDl} y1={ym+4} x2={xDl} y2={yKs} stroke={K.amber} strokeWidth="1.3"/>
+      {/* Left to below Σ₂ */}
+      <line x1={xDl} y1={yKs} x2={xS2} y2={yKs} stroke={K.amber} strokeWidth="1.3"/>
+      {/* Ks label box */}
+      <rect x={(xS2+xDl)/2-24} y={yKs-11} width={48} height={22} rx={3}
+        fill="#141720" stroke={K.amber} strokeWidth="1"/>
+      <text x={(xS2+xDl)/2} y={yKs+1} textAnchor="middle" dominantBaseline="middle"
+        fill={K.amber} fontSize="10">Ks={Ks_str}</text>
+      {/* Up to Σ₂ */}
+      <Arr x1={xS2} y1={yKs} x2={xS2} y2={ym+15} col={K.amber}/>
+      <text x={xS2+16} y={(yKs+ym+15)/2} fill={K.amber} fontSize="8">Pe≈Ks·δ</text>
+
+      {/* ───── STATE LABELS (bottom-left) ───── */}
+      <text x={10} y={Ht-18} fill={K.muted} fontSize="9">
+        States: x = [δ, Δω, Pm]   Input: u (supplementary)   Disturbance: ΔPL
+      </text>
+    </svg>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  THEORY PANEL
 // ═══════════════════════════════════════════════════════════════════
 function TheoryPanel4({ sys, params }) {
   const { H, D, Xs, E_prime, V, Pm0, R, Tg, f0 } = params;
-  const omega_s_val = 2 * Math.PI * f0;
-  const M_val = sys ? f4(sys.M) : "—";
+  const M_val  = sys ? f4(sys.M)  : "—";
   const Ks_val = sys ? f3(sys.Ks) : "—";
 
-  const eq = (label, formula, note="") => (
+  const eq = (label, formula, note = "") => (
     <div key={label} style={{ background:K.card, border:`1px solid ${K.border}`,
-      borderRadius:6, padding:"8px 12px", marginBottom:6 }}>
-      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start" }}>
+      borderRadius:6, padding:"7px 11px", marginBottom:5 }}>
+      <div style={{ display:"flex", justifyContent:"space-between" }}>
         <div>
           <span style={{ color:K.muted, fontSize:10, marginRight:8 }}>{label}</span>
-          <span style={{ color:K.white, fontFamily:"monospace", fontSize:12 }}>{formula}</span>
+          <span style={{ color:K.white, fontFamily:"monospace", fontSize:11 }}>{formula}</span>
         </div>
         {note && <span style={{ color:K.muted, fontSize:10 }}>{note}</span>}
       </div>
     </div>
   );
 
+  // Block-to-equation mapping rows
+  const blockEqs = [
+    { block:"Droop law",          tf:"(algebraic)",        col:K.orange, tdeq:"Pm_ref = Pm₀ − (1/R)·(Δω/ωs)",      arrow:"→" },
+    { block:"Governor  1/(sTg+1)",tf:"G(s)=1/(1+s·Tg)",   col:K.orange, tdeq:"dPm/dt = (Pm_ref − Pm) / Tg",       arrow:"→" },
+    { block:"Inertia   ωs/(2Hs)", tf:"H(s)=ωs/(2Hs)",     col:K.blue,   tdeq:"dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)", arrow:"→" },
+    { block:"Integrator  1/s",    tf:"I(s)=1/s",           col:K.purple, tdeq:"dδ/dt = Δω",                        arrow:"→" },
+    { block:"Sync. coeff  Ks",    tf:"Pe = Ks·δ",          col:K.amber,  tdeq:"Pe ≈ (E'·V/Xs)·cos(δ₀)·δ",         arrow:"→" },
+    { block:"Damping   D/ωs",     tf:"(feedback gain)",    col:K.green,  tdeq:"contributes −(D/M)·Δω in A[1][1]",  arrow:"→" },
+  ];
+
   return (
-    <div style={{ padding:"12px 8px", display:"flex", gap:16, flexWrap:"wrap" }}>
-      <div style={{ flex:"1 1 300px" }}>
-        <div style={{ color:K.white, fontWeight:600, fontSize:13, marginBottom:10 }}>
-          6th Order Model — TGOV1 Governor Equations
-        </div>
+    <div style={{ padding:"12px 8px" }}>
 
-        {eq("dδ/dt =", "Δω")}
-        {eq("dΔω/dt =", "(ωs/2H)·(Pm − Pe − D·Δω/ωs)", "swing eq.")}
-        {eq("dPm/dt =", "(Pm_ref − Pm) / Tg", "governor lag")}
-        {eq("Pm_ref =", "Pm0 − (1/R)·(Δω/ωs)", "droop law")}
-        {eq("Pe =", "(E'·V/Xs)·sin(δ)", "classical model")}
+      {/* ─── SECTION 1: Block Diagram ─── */}
+      <div style={{ color:K.white, fontWeight:600, fontSize:13, marginBottom:8 }}>
+        Block Diagram — SMIB + Governor (TGOV1)
+      </div>
+      <BlockDiagram sys={sys} params={params}/>
 
-        <div style={{ marginTop:12, color:K.white, fontWeight:600, fontSize:12, marginBottom:8 }}>
-          Linearised A Matrix (3×3)
-        </div>
-        {eq("A[0] =", "[0,  1,  0]")}
-        {eq("A[1] =", "[−Ks/M,  −D/M,  1/M]")}
-        {eq("A[2] =", "[0,  −1/(R·Tg·ωs),  −1/Tg]")}
-        {eq("M =", `2H/ωs = ${M_val} s²/rad`)}
-        {eq("Ks =", `(E'·V/Xs)·cos(δ₀) = ${Ks_val} p.u./rad`)}
+      {/* ─── SECTION 2: Block → Equation mapping ─── */}
+      <div style={{ color:K.white, fontWeight:600, fontSize:12, margin:"14px 0 8px" }}>
+        From Block Diagram to State-Space Equations
+      </div>
+      <div style={{ overflowX:"auto" }}>
+        <table style={{ borderCollapse:"collapse", width:"100%", fontSize:11 }}>
+          <thead>
+            <tr style={{ borderBottom:`1px solid ${K.border}` }}>
+              {["Block","Transfer Function (s-domain)","","Time-domain Equation"].map(h => (
+                <th key={h} style={{ color:K.muted, fontWeight:500, padding:"5px 10px",
+                  textAlign:"left", fontSize:10 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {blockEqs.map(({ block, tf, col, tdeq, arrow }) => (
+              <tr key={block} style={{ borderBottom:`1px solid ${K.border}20` }}>
+                <td style={{ padding:"5px 10px", color:col, fontWeight:600, minWidth:160,
+                  borderLeft:`3px solid ${col}`, paddingLeft:8 }}>{block}</td>
+                <td style={{ padding:"5px 10px", color:K.muted, fontFamily:"monospace", fontSize:10, minWidth:180 }}>{tf}</td>
+                <td style={{ padding:"5px 4px", color:K.muted, fontSize:14 }}>→</td>
+                <td style={{ padding:"5px 10px", color:K.white, fontFamily:"monospace", fontSize:10 }}>{tdeq}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      <div style={{ flex:"1 1 280px" }}>
-        <div style={{ color:K.white, fontWeight:600, fontSize:13, marginBottom:10 }}>
-          Model Reduction Rationale
-        </div>
-        {[
-          { title:"Droop R", body:"Speed-droop law: for +1% Δω/ωs (over-speed), governor reduces Pm by 1/R p.u. Typical R = 4–5% for primary frequency control.", col:K.teal },
-          { title:"Governor lag Tg", body:"First-order lag models valve actuator + turbine delay. Small Tg → faster response but may interact with EM mode if time scales overlap.", col:K.orange },
-          { title:"Frequency restoration", body:"Without governor, Pm is fixed → Δf grows with load change. Governor restores Δf to Δf_ss = −R·ΔPL·f₀ (droop limits residual error).", col:K.green },
-          { title:"From 2nd → 3rd order", body:"Adding governor state Pm(t) gives 3rd-order model. New governor pole near s ≈ −1/Tg. Characteristic polynomial gains one factor.", col:K.blue },
-          { title:"Stiffness", body:"Condition number: ratio EM_frequency / governor_rate = ωn_EM / (1/Tg). Large ratio → stiff system; EM dynamics much faster than governor.", col:K.purple },
-        ].map(({ title, body, col }) => (
-          <div key={title} style={{ background:K.card, border:`1px solid ${K.border}`,
-            borderLeft:`3px solid ${col}`, borderRadius:6, padding:"8px 12px", marginBottom:8 }}>
-            <div style={{ color:col, fontWeight:600, fontSize:11, marginBottom:4 }}>{title}</div>
-            <div style={{ color:K.text, fontSize:11, lineHeight:1.5 }}>{body}</div>
+      {/* ─── SECTION 3: Equations + Notes side by side ─── */}
+      <div style={{ display:"flex", gap:16, flexWrap:"wrap", marginTop:14 }}>
+        <div style={{ flex:"1 1 280px" }}>
+          <div style={{ color:K.white, fontWeight:600, fontSize:12, marginBottom:8 }}>
+            State-Space Equations (3rd Order)
           </div>
-        ))}
+          {eq("dδ/dt =",   "Δω")}
+          {eq("dΔω/dt =",  "(ωs/2H)·(Pm − Pe − D·Δω/ωs)", "swing")}
+          {eq("dPm/dt =",  "(Pm_ref − Pm) / Tg",            "governor lag")}
+          {eq("Pm_ref =",  "Pm₀ − (1/R)·(Δω/ωs)",          "droop law")}
+          {eq("Pe ≈",      `Ks·δ,  Ks=${Ks_val} p.u./rad`,  "linearised")}
+          <div style={{ marginTop:10, color:K.white, fontWeight:600, fontSize:12, marginBottom:8 }}>
+            Linearised A Matrix (3×3)
+          </div>
+          {eq("A[0] =", "[  0,       1,              0   ]")}
+          {eq("A[1] =", "[ −Ks/M,  −D/M,           1/M  ]")}
+          {eq("A[2] =", "[  0,   −1/(R·Tg·ωs),   −1/Tg  ]")}
+          {eq("M =",    `2H/ωs = ${M_val} s²/rad`)}
+        </div>
+
+        <div style={{ flex:"1 1 260px" }}>
+          <div style={{ color:K.white, fontWeight:600, fontSize:12, marginBottom:8 }}>
+            Model Reduction Rationale
+          </div>
+          {[
+            { title:"Droop R", col:K.teal,
+              body:`Speed-droop: +1% Δω/ωs → reduces Pm by 1/R p.u. R=${(R*100).toFixed(1)}% gives Δf_ss = −R·ΔPL·f₀.` },
+            { title:"Governor lag Tg", col:K.orange,
+              body:`First-order lag models valve + turbine. Tg=${Tg}s → pole at s≈−${f2(1/Tg)} rad/s. Small Tg can interact with EM mode.` },
+            { title:"Frequency restoration", col:K.green,
+              body:"Without governor Pm is fixed → permanent Δf. Governor adds integral-like action via droop: Pm adjusts until steady state." },
+            { title:"2nd → 3rd order", col:K.blue,
+              body:"Governor adds state Pm(t). Char. polynomial: λ³+a₂λ²+a₁λ+a₀=0. Third eigenvalue near s≈−1/Tg." },
+            { title:"Stiffness", col:K.purple,
+              body:`EM mode ≈ ${sys ? f2(sys.omega_n) : "ωn"} rad/s, governor ≈ ${f2(1/Tg)} rad/s. Ratio = ${sys ? f1(sys.omega_n*Tg) : "—"}×. Large ratio → stiff.` },
+          ].map(({ title, col, body }) => (
+            <div key={title} style={{ background:K.card, border:`1px solid ${K.border}`,
+              borderLeft:`3px solid ${col}`, borderRadius:6, padding:"7px 11px", marginBottom:7 }}>
+              <div style={{ color:col, fontWeight:600, fontSize:11, marginBottom:3 }}>{title}</div>
+              <div style={{ color:K.text, fontSize:11, lineHeight:1.5 }}>{body}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

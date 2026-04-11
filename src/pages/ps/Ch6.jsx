@@ -835,8 +835,274 @@ function ControlPanel6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-//  STUB EXPORT
+//  THEORY PANEL  (PSS block diagram + equations)
 // ═══════════════════════════════════════════════════════════════════
+function TheoryPanel6({ sys, params }) {
+  const W=720, H=240;
+  // y positions
+  const yf=80, yPss=170;
+  const xVref=30,xS1=110,xAvr=195,xS2=295,xMach=380,xDot=470,xInt=555,xOut=660;
+  const bw=72, bh=30;
+
+  const Arr=({x1,y1,x2,y2,col="#5a6380",lbl,lx,ly})=>{
+    const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+    const ux=dx/len,uy=dy/len;
+    const ax=x2-7*ux,ay=y2-7*uy;
+    const px=ax-4*uy,py=ay+4*ux,qx=ax+4*uy,qy=ay-4*ux;
+    return(<g>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth={1.5}/>
+      <polygon points={`${x2},${y2} ${px},${py} ${qx},${qy}`} fill={col}/>
+      {lbl&&<text x={lx??((x1+x2)/2)} y={ly??((y1+y2)/2-5)} fill={col} fontSize={9} textAnchor="middle">{lbl}</text>}
+    </g>);
+  };
+  const Box=({x,y,w,h,title,sub,col})=>(
+    <g>
+      <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={4} fill={K.surf} stroke={col} strokeWidth={1.5}/>
+      <text x={x} y={y+(sub?-4:4)} textAnchor="middle" fill={col} fontSize={10} fontWeight="600">{title}</text>
+      {sub&&<text x={x} y={y+9} textAnchor="middle" fill={K.muted} fontSize={8}>{sub}</text>}
+    </g>
+  );
+  const Junc=({x,y,col})=>(
+    <g>
+      <circle cx={x} cy={y} r={10} fill={K.bg} stroke={col} strokeWidth={1.5}/>
+      <text x={x} y={y+4} textAnchor="middle" fill={col} fontSize={12}>Σ</text>
+    </g>
+  );
+  const Dot=({x,y})=><circle cx={x} cy={y} r={3.5} fill={K.text}/>;
+
+  const eqs=[
+    {col:K.orange,block:"AVR  Ka/(1+sTe)",      eq:"dEfd/dt = (Ka·(Vref+VPSS−Vt) − Efd) / Te"},
+    {col:K.green, block:"Inertia  ωs/(2Hs)",     eq:"dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"},
+    {col:K.purple,block:"Integrator  1/s",        eq:"dδ/dt = Δω"},
+    {col:K.blue,  block:"Field  1/(1+sT'd0)",     eq:"dE'q/dt = (Efd − E'q − (Xd−X'd)·Id) / T'd0"},
+    {col:K.teal,  block:"PSS washout  sTw/(1+sTw)",eq:"dx_w/dt = (Ks·Δω − x_w) / Tw,   y_w = Ks·Δω − x_w"},
+    {col:K.teal,  block:"PSS lead-lag  (1+sT1)/(1+sT2)",eq:"dx1/dt = (y_w − x1)/T2,   y1 = x1·(1−T1/T2) + (T1/T2)·y_w"},
+    {col:K.teal,  block:"PSS lead-lag  (1+sT3)/(1+sT4)",eq:"dx2/dt = (y1 − x2)/T4,   VPSS = x2·(1−T3/T4) + (T3/T4)·y1"},
+  ];
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
+      {/* Block diagram */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginBottom:6}}>SMIB + AVR + PSS — Signal Flow Block Diagram</div>
+        <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+          {/* Forward path */}
+          <Arr x1={xVref+20} y1={yf} x2={xS1-10} y2={yf} col={K.muted}/>
+          <Arr x1={xS1+10} y1={yf} x2={xAvr-bw/2} y2={yf} col={K.orange}/>
+          <Arr x1={xAvr+bw/2} y1={yf} x2={xS2-10} y2={yf} col={K.orange}/>
+          <Arr x1={xS2+10} y1={yf} x2={xMach-bw/2} y2={yf} col={K.green}/>
+          <Arr x1={xMach+bw/2} y1={yf} x2={xDot} y2={yf} col={K.purple}/>
+          <Arr x1={xDot} y1={yf} x2={xInt-bw/2} y2={yf} col={K.purple}/>
+          <Arr x1={xInt+bw/2} y1={yf} x2={xOut-10} y2={yf} col={K.purple}/>
+          {/* Labels */}
+          <text x={xVref-8} y={yf-14} fill={K.muted} fontSize={9} textAnchor="middle">Vref</text>
+          <Arr x1={xVref-8} y1={yf-6} x2={xS1-10} y2={yf-2} col={K.muted}/>
+          <text x={xOut} y={yf+4} fill={K.text} fontSize={11} fontWeight="600">δ</text>
+          <text x={xDot+4} y={yf-8} fill={K.text} fontSize={11} fontWeight="600">Δω</text>
+          {/* Blocks */}
+          <Box x={xAvr} y={yf} w={bw} h={bh} title="Ka/(1+sTe)" sub="AVR" col={K.orange}/>
+          <Box x={xMach} y={yf} w={bw} h={bh} title="ωs/(2Hs)" sub="Inertia" col={K.green}/>
+          <Box x={(xDot+xInt)/2+bw/4} y={yf} w={50} h={bh} title="1/s" sub="Integ." col={K.purple}/>
+          {/* Summing junctions */}
+          <Junc x={xS1} y={yf} col={K.orange}/>
+          <Junc x={xS2} y={yf} col={K.green}/>
+          <Dot x={xDot} y={yf}/>
+          {/* Damping feedback */}
+          <Arr x1={xDot} y1={yf} x2={xDot} y2={yf+40} col={K.green}/>
+          <Arr x1={xDot} y1={yf+40} x2={xS2+10} y2={yf+40} col={K.green}/>
+          <Box x={(xDot+xS2)/2} y={yf+40} w={50} h={24} title="D/ωs" col={K.green}/>
+          <Arr x1={xS2+10} y1={yf+40} x2={xS2} y2={yf+10} col={K.green} lbl="-"/>
+          {/* Ks feedback */}
+          <Arr x1={xOut-10} y1={yf} x2={xOut-10} y2={yf+60} col={K.amber}/>
+          <Arr x1={xOut-10} y1={yf+60} x2={xS2+10} y2={yf+60} col={K.amber}/>
+          <Box x={(xOut-10+xS2)/2} y={yf+60} w={60} h={24} title="Ks=E'V·cos(δ₀)/Xs" col={K.amber}/>
+          <Arr x1={xS2+10} y1={yf+60} x2={xS2} y2={yf+10} col={K.amber} lbl="-"/>
+          {/* Vt feedback */}
+          <Arr x1={xDot} y1={yf} x2={xDot} y2={yf+55} col={K.muted}/>
+          <Arr x1={xDot} y1={yf+55} x2={xS1+10} y2={yf+55} col={K.muted}/>
+          <Box x={(xDot+xS1)/2} y={yf+55} w={56} h={24} title="Vt(δ,E'q)" col={K.muted}/>
+          <Arr x1={xS1+10} y1={yf+55} x2={xS1} y2={yf+10} col={K.muted} lbl="-"/>
+          {/* PSS path */}
+          <Arr x1={xDot} y1={yf} x2={xDot} y2={yPss} col={K.teal}/>
+          <Arr x1={xDot} y1={yPss} x2={165} y2={yPss} col={K.teal}/>
+          <Box x={210} y={yPss} w={68} h={28} title="sTw/(1+sTw)" sub="Washout" col={K.teal}/>
+          <Arr x1={246} y1={yPss} x2={300} y2={yPss} col={K.teal}/>
+          <Box x={345} y={yPss} w={68} h={28} title="(1+sT1)/(1+sT2)" sub="Lead-lag×2" col={K.teal}/>
+          <Arr x1={381} y1={yPss} x2={430} y2={yPss} col={K.teal}/>
+          <text x={440} y={yPss+4} fill={K.teal} fontSize={10} fontWeight="600">VPSS</text>
+          <Arr x1={460} y1={yPss} x2={xS1} y2={yPss} col={K.teal}/>
+          <Arr x1={xS1} y1={yPss} x2={xS1} y2={yf+10} col={K.teal} lbl="+"/>
+          <text x={165} y={yPss-12} fill={K.teal} fontSize={9}>Δω → PSS path</text>
+        </svg>
+      </div>
+      {/* Equations table */}
+      <table style={{borderCollapse:"collapse",width:"100%",fontSize:11}}>
+        <thead>
+          <tr>{["Block","Time-Domain ODE"].map(h=>(
+            <th key={h} style={{color:K.muted,padding:"4px 12px",textAlign:"left",borderBottom:`1px solid ${K.border}`}}>{h}</th>
+          ))}</tr>
+        </thead>
+        <tbody>{eqs.map(({col,block,eq})=>(
+          <tr key={block}>
+            <td style={{color:col,padding:"4px 12px",fontWeight:600,whiteSpace:"nowrap",minWidth:200}}>{block}</td>
+            <td style={{color:K.text,padding:"4px 12px",fontFamily:"monospace"}}>{eq}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      {/* Key insight */}
+      <div style={{background:K.card,borderRadius:6,padding:14,fontSize:12,color:K.text,borderLeft:`3px solid ${K.teal}`}}>
+        <strong style={{color:K.teal}}>How PSS restores damping:</strong> The washout removes DC offset;
+        the lead-lag advances the phase of the Δω signal so that VPSS arrives in phase with the
+        damping torque component. This counteracts the phase lag introduced by the AVR/exciter loop
+        (Te ≈ 0.3 s). Correct T1/T2 tuning adds ≈ {f1(sys?.phaseAdvance??0)}° phase lead at ωem,
+        which moves the EM eigenvalue further left. Ks then scales the damping improvement.
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT  (δ–Δω with and without PSS)
+// ═══════════════════════════════════════════════════════════════════
+function PhasePortrait6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const W=680, H=400, ml=58, mr=20, mt=20, mb=44, pw=W-ml-mr, ph=H-mt-mb;
+
+  const traces=useMemo(()=>[0,params.Ks].map(Ks=>{
+    const p2={...params,Ks};
+    const eq2=equilibriumAvr6(p2)||sys;
+    return {Ks,data:simulatePss6(p2,eq2,0.15,12,0.01)};
+  }),[params.H,params.D,params.Ka,params.Ks,params.T1,params.T2,params.Tw,params.Pm]);
+
+  const allD=traces.flatMap(t=>t.data.map(d=>d.delta)).filter(isFinite);
+  const allO=traces.flatMap(t=>t.data.map(d=>d.domega)).filter(isFinite);
+  const dMin=Math.min(...allD)-2,dMax=Math.max(...allD)+2;
+  const oMin=Math.min(...allO)-0.3,oMax=Math.max(...allO)+0.3;
+  const px=v=>ml+lin(v,dMin,dMax,0,pw);
+  const py=v=>mt+lin(v,oMax,oMin,0,ph);
+  const colors=[K.muted,K.teal];
+
+  return (
+    <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+      <svg width={W} height={H} style={{background:K.grid,borderRadius:6,flexShrink:0}}>
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        <line x1={px(sys.delta0*180/Math.PI)} y1={mt} x2={px(sys.delta0*180/Math.PI)} y2={H-mb}
+          stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        {traces.map(({Ks,data},i)=>(
+          <path key={Ks} d={svgPath(data,d=>px(d.delta),d=>py(d.domega))}
+            fill="none" stroke={colors[i]} strokeWidth={i===1?2:1.5} opacity={i===1?1:0.6}/>
+        ))}
+        <circle cx={px(sys.delta0*180/Math.PI)} cy={py(0)} r={6} fill={K.green} stroke={K.bg} strokeWidth={1.5}/>
+        <text x={px(sys.delta0*180/Math.PI)+8} y={py(0)-8} fill={K.green} fontSize={10}>
+          δ₀={f1(sys.delta0*180/Math.PI)}°
+        </text>
+        <text x={W/2} y={H-6} textAnchor="middle" fill={K.muted} fontSize={11}>Rotor angle δ [°]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={11}
+          transform={`rotate(-90,12,${H/2})`}>Speed deviation Δω [rad/s]</text>
+      </svg>
+      <div style={{display:"flex",flexDirection:"column",gap:8,minWidth:180}}>
+        <div style={{color:K.muted,fontSize:11}}>— No PSS (Ks=0)</div>
+        <div style={{color:K.teal,fontSize:11}}>— With PSS (Ks={params.Ks})</div>
+        <div style={{background:K.card,borderRadius:6,padding:10,fontSize:11,color:K.muted,marginTop:6}}>
+          Perturbation: Δδ = 0.15 rad<br/>
+          Duration: 12 s
+        </div>
+        <div style={{background:K.card,borderRadius:6,padding:10,borderLeft:`3px solid ${K.teal}`,fontSize:11}}>
+          <div style={{color:K.teal,fontWeight:600}}>PSS phase lead: {f1(sys.phaseAdvance)}°</div>
+          <div style={{color:K.muted,marginTop:4}}>ζ = {f3(sys.zeta)}</div>
+          <div style={{color:K.muted}}>Vt₀ = {f3(sys.Vt0)} p.u.</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  CH6 MAIN COMPONENT
+// ═══════════════════════════════════════════════════════════════════
+export default function Ch6() {
+  const [params,setParams]=useState(DEFAULTS6);
+  const [tab,setTab]=useState("pole-map6");
+
+  const sys=useMemo(()=>computePss(params),[
+    params.H,params.D,params.Ka,params.Te,params.Ks,params.Tw,
+    params.T1,params.T2,params.T3,params.T4,params.Td0p,params.Pm,
+    params.Xd,params.Xdp,params.Xline,
+  ]);
+
+  const setP=(k,v)=>setParams(prev=>({...prev,[k]:v}));
+
+  const badge=(label,val,col)=>(
+    <div style={{background:K.dim,borderRadius:4,padding:"3px 10px",fontSize:11,display:"inline-flex",gap:6,alignItems:"center"}}>
+      <span style={{color:K.muted}}>{label}</span>
+      <span style={{color:col,fontWeight:600}}>{val}</span>
+    </div>
+  );
+
+  return (
+    <div style={{background:K.bg,color:K.text,fontFamily:"'Courier New',monospace",minHeight:"100vh",padding:20}}>
+      {/* HEADER */}
+      <div style={{marginBottom:16}}>
+        <div style={{color:K.muted,fontSize:12,letterSpacing:2}}>Power Systems · Chapter 6</div>
+        <div style={{fontSize:22,fontWeight:700,color:K.white,margin:"4px 0"}}>SMIB + AVR + PSS — Lead-Lag Stabilizer</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:6,alignItems:"center"}}>
+          {sys ? (
+            <>
+              {badge("ωem",sys.omega_n>0?`${f2(sys.omega_n)} rad/s`:"—",K.blue)}
+              {badge("ζ",sys.zeta<2?f3(sys.zeta):"≫1",sys.zeta>0.05?K.green:K.red)}
+              {badge("PSS lead",`${f1(sys.phaseAdvance)}°`,K.teal)}
+              {badge("Vt₀",f3(sys.Vt0),K.green)}
+              <div style={{background:K.dim,borderRadius:4,padding:"3px 10px",fontSize:11,fontWeight:700,
+                color:sys.stable?K.green:K.red}}>
+                {sys.stable?"STABLE":"UNSTABLE"}
+              </div>
+            </>
+          ) : <div style={{color:K.red,fontSize:12}}>NO EQUILIBRIUM</div>}
+        </div>
+      </div>
+
+      {/* SLIDERS */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:10,marginBottom:16}}>
+        {PARAMS6.map(({k,label,desc,min,max,step,col})=>(
+          <div key={k} style={{background:K.card,borderRadius:6,padding:"10px 14px",border:`1px solid ${K.border}`}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+              <span style={{color:col,fontWeight:700,fontSize:13}}>{label}</span>
+              <span style={{color:K.white,fontSize:13}}>{params[k]}</span>
+            </div>
+            <input type="range" min={min} max={max} step={step} value={params[k]}
+              onChange={e=>setP(k,+e.target.value)} style={{width:"100%",accentColor:col}}/>
+            <div style={{color:K.muted,fontSize:10,marginTop:2}}>{desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* TAB BAR */}
+      <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:14}}>
+        {TABS6.map(({id,label,glyph})=>(
+          <button key={id} onClick={()=>setTab(id)} style={{
+            padding:"6px 14px",borderRadius:4,border:"none",cursor:"pointer",fontSize:12,
+            background:tab===id?K.teal:K.surf,color:tab===id?K.bg:K.text,
+            borderBottom:tab===id?`2px solid ${K.teal}`:"2px solid transparent",
+          }}>
+            {glyph} {label}
+          </button>
+        ))}
+      </div>
+
+      {/* CONTENT */}
+      <div style={{background:K.surf,borderRadius:8,padding:20,border:`1px solid ${K.border}`}}>
+        {tab==="phase-portrait6" && <PhasePortrait6 sys={sys} params={params}/>}
+        {tab==="time-domain6"    && <TimeDomain6    sys={sys} params={params}/>}
+        {tab==="bode6"           && <BodePanel6     sys={sys} params={params}/>}
+        {tab==="pole-map6"       && <PoleMap6       sys={sys} params={params}/>}
+        {tab==="bifurcation6"    && <BifurcationPanel6 sys={sys} params={params}/>}
+        {tab==="system6"         && <SystemPanel6   sys={sys} params={params}/>}
+        {tab==="control6"        && <ControlPanel6  sys={sys} params={params}/>}
+        {tab==="theory6"         && <TheoryPanel6   sys={sys} params={params}/>}
+      </div>
+    </div>
+  );
+}
 export default function Ch6() {
   return (
     <div style={{padding:24,color:K.text,fontFamily:"monospace"}}>

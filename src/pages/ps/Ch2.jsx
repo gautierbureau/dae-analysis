@@ -169,6 +169,231 @@ const f2 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(2) : "—";
 const f1 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(1) : "—";
 
 // ═══════════════════════════════════════════════════════════════════
+//  SVG HELPERS
+// ═══════════════════════════════════════════════════════════════════
+const lin = (v, d0, d1, r0, r1) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+
+// ═══════════════════════════════════════════════════════════════════
+//  POLE MAP (3rd order — 3 eigenvalues)
+// ═══════════════════════════════════════════════════════════════════
+function PoleMap3({ sys, params }) {
+  if (!sys) {
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+        height:"100%", color:K.red, fontSize:13 }}>
+        No equilibrium — adjust Pm or Efd
+      </div>
+    );
+  }
+
+  const W = 560, H_svg = 420;
+  const ml = 64, mr = 24, mt = 24, mb = 44;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  const roots = sys.roots;
+
+  // Determine axis bounds that nicely fit all poles
+  const allRe = roots.map(r => r.re);
+  const allIm = roots.map(r => Math.abs(r.im));
+  const reMin = Math.min(...allRe) * 1.4 - 0.5;
+  const reMax = Math.max(0.5, Math.max(...allRe) * 1.4 + 0.5);
+  const imMax = Math.max(2, Math.max(...allIm) * 1.4 + 0.5);
+  const imMin = -imMax;
+
+  const px = re => lin(re, reMin, reMax, ml, ml + pw);
+  const py = im => lin(im, imMin, imMax, mt + ph, mt);
+
+  // Tick values
+  const reTicks = [];
+  const step_re = (reMax - reMin) / 5;
+  for (let v = Math.ceil(reMin / step_re) * step_re; v <= reMax + 1e-9; v += step_re) {
+    reTicks.push(Math.round(v * 10) / 10);
+  }
+  const imTicks = [];
+  const step_im = imMax / 3;
+  for (let v = -imMax; v <= imMax + 1e-9; v += step_im) {
+    imTicks.push(Math.round(v * 10) / 10);
+  }
+
+  const xO = px(0), yO = py(0);
+
+  // Pole colours: EM pair = blue, electrical = teal
+  // Sort roots: the real root is the electrical mode (largest |re|, im=0)
+  const sorted = [...roots].sort((a, b) => Math.abs(b.im) - Math.abs(a.im));
+  // sorted[0],[1] = complex pair (EM mode), sorted[2] = real (electrical mode)
+  const emPoles  = sorted.filter(r => r.im !== 0);
+  const elecPole = sorted.find(r => r.im === 0) || sorted[2];
+
+  const emPairRoot = emPoles[0] || roots[0];
+  const omega_n_em = Math.sqrt(emPairRoot.re * emPairRoot.re + emPairRoot.im * emPairRoot.im);
+  const zeta_em = omega_n_em > 1e-9 ? -emPairRoot.re / omega_n_em : 0;
+  const freq_em = Math.abs(emPairRoot.im) / (2 * Math.PI);
+
+  return (
+    <div style={{ display:"flex", height:"100%", overflow:"hidden" }}>
+      {/* SVG */}
+      <div style={{ flex:"0 0 auto", padding:"12px 0 12px 12px" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+          <defs>
+            <clipPath id="pm3-clip">
+              <rect x={ml} y={mt} width={pw} height={ph} />
+            </clipPath>
+          </defs>
+          {/* Background */}
+          <rect x={ml} y={mt} width={pw} height={ph}
+            fill={K.grid} rx={3} />
+          {/* LHP shading */}
+          <rect x={ml} y={mt} width={Math.max(0, xO - ml)} height={ph}
+            fill={K.green + "0d"} />
+          {/* Grid lines */}
+          {reTicks.map((v, i) => (
+            <line key={`re${i}`} x1={px(v)} y1={mt} x2={px(v)} y2={mt+ph}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {imTicks.map((v, i) => (
+            <line key={`im${i}`} x1={ml} y1={py(v)} x2={ml+pw} y2={py(v)}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {/* Axes */}
+          <line x1={xO} y1={mt} x2={xO} y2={mt+ph} stroke={K.muted} strokeWidth={1} />
+          <line x1={ml} y1={yO} x2={ml+pw} y2={yO} stroke={K.muted} strokeWidth={1} />
+          {/* Axis labels */}
+          <text x={ml + pw / 2} y={mt + ph + 34} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Real axis σ [rad/s]</text>
+          <text x={14} y={mt + ph / 2} textAnchor="middle"
+            fill={K.muted} fontSize={10}
+            transform={`rotate(-90, 14, ${mt + ph / 2})`}>
+            Imaginary axis ω [rad/s]
+          </text>
+          {/* Tick labels */}
+          {reTicks.map((v, i) => (
+            <text key={`rtl${i}`} x={px(v)} y={mt+ph+14} textAnchor="middle"
+              fill={K.muted} fontSize={8.5}>{v.toFixed(1)}</text>
+          ))}
+          {imTicks.map((v, i) => (
+            <text key={`itl${i}`} x={ml-6} y={py(v)+4} textAnchor="end"
+              fill={K.muted} fontSize={8.5}>{v.toFixed(1)}</text>
+          ))}
+
+          {/* EM mode constant-ωn circle */}
+          {omega_n_em > 0.1 && (
+            <circle cx={xO} cy={yO} r={omega_n_em / (reMax - reMin) * pw}
+              fill="none" stroke={K.blue + "55"} strokeWidth={1}
+              strokeDasharray="4 4" clipPath="url(#pm3-clip)" />
+          )}
+          {/* EM poles (blue ×) */}
+          {emPoles.map((r, i) => (
+            <g key={`em${i}`} clipPath="url(#pm3-clip)">
+              <line x1={px(r.re)-7} y1={py(r.im)-7} x2={px(r.re)+7} y2={py(r.im)+7}
+                stroke={K.blue} strokeWidth={2} />
+              <line x1={px(r.re)+7} y1={py(r.im)-7} x2={px(r.re)-7} y2={py(r.im)+7}
+                stroke={K.blue} strokeWidth={2} />
+            </g>
+          ))}
+          {/* Electrical pole (teal ×) */}
+          {elecPole && (
+            <g clipPath="url(#pm3-clip)">
+              <line x1={px(elecPole.re)-7} y1={py(elecPole.im)-7}
+                x2={px(elecPole.re)+7} y2={py(elecPole.im)+7}
+                stroke={K.teal} strokeWidth={2} />
+              <line x1={px(elecPole.re)+7} y1={py(elecPole.im)-7}
+                x2={px(elecPole.re)-7} y2={py(elecPole.im)+7}
+                stroke={K.teal} strokeWidth={2} />
+              <text x={px(elecPole.re)+10} y={py(elecPole.im)-6}
+                fill={K.teal} fontSize={9}>λ₃={f2(elecPole.re)}</text>
+            </g>
+          )}
+          {/* EM label */}
+          {emPoles[0] && (
+            <text x={px(emPoles[0].re)+10} y={py(emPoles[0].im)-6}
+              fill={K.blue} fontSize={9} clipPath="url(#pm3-clip)">
+              λ₁={f2(emPoles[0].re)}±{f2(Math.abs(emPoles[0].im))}j
+            </text>
+          )}
+        </svg>
+      </div>
+
+      {/* INFO PANEL */}
+      <div style={{
+        flex: 1, padding: "16px 20px", overflowY: "auto",
+        display: "flex", flexDirection: "column", gap: 12,
+      }}>
+        <div style={{ color: K.white, fontWeight: 700, fontSize: 13,
+          borderBottom: `1px solid ${K.border}`, paddingBottom: 6 }}>
+          Electromechanical Mode (EM)
+        </div>
+        {[
+          ["λ₁,₂", emPoles[0] ? `${f3(emPoles[0].re)} ± ${f3(Math.abs(emPoles[0].im))}j` : "—"],
+          ["ωn (EM)", `${f3(omega_n_em)} rad/s`],
+          ["freq",   `${f3(freq_em)} Hz`],
+          ["ζ (EM)", f3(zeta_em)],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display:"flex", justifyContent:"space-between",
+            fontSize:12, borderBottom:`1px solid ${K.border}22`, paddingBottom:4 }}>
+            <span style={{ color: K.muted }}>{k}</span>
+            <span style={{ color: K.blue }}>{v}</span>
+          </div>
+        ))}
+
+        <div style={{ color: K.white, fontWeight: 700, fontSize: 13,
+          borderBottom: `1px solid ${K.border}`, paddingBottom: 6, marginTop: 8 }}>
+          Electrical Mode (flux)
+        </div>
+        {[
+          ["λ₃",   elecPole ? f3(elecPole.re) : "—"],
+          ["τ_E",  elecPole && elecPole.re < -1e-9 ? `${f3(-1 / elecPole.re)} s` : "—"],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display:"flex", justifyContent:"space-between",
+            fontSize:12, borderBottom:`1px solid ${K.border}22`, paddingBottom:4 }}>
+            <span style={{ color: K.muted }}>{k}</span>
+            <span style={{ color: K.teal }}>{v}</span>
+          </div>
+        ))}
+
+        <div style={{ color: K.white, fontWeight: 700, fontSize: 13,
+          borderBottom: `1px solid ${K.border}`, paddingBottom: 6, marginTop: 8 }}>
+          Stability
+        </div>
+        <div style={{
+          background: sys.stable ? K.green + "22" : K.red + "22",
+          border: `1px solid ${sys.stable ? K.green : K.red}55`,
+          borderRadius: 4, padding: "6px 10px", fontSize: 11,
+          color: sys.stable ? K.green : K.red, textAlign: "center",
+        }}>
+          {sys.stable ? "All poles in LHP — STABLE" : "Pole(s) in RHP — UNSTABLE"}
+        </div>
+
+        <div style={{ marginTop: 8 }}>
+          <div style={{ color: K.muted, fontSize: 10, marginBottom: 4,
+            letterSpacing: "0.1em", textTransform: "uppercase" }}>A matrix (3×3)</div>
+          {[
+            ["0", "1", "0"],
+            [f3(sys.a21), f3(sys.a22), f3(sys.a23)],
+            [f3(sys.a31), "0", f3(sys.a33)],
+          ].map((row, i) => (
+            <div key={i} style={{ display:"flex", gap:4, marginBottom:2 }}>
+              {["δ","Δω","E'q"].map((lbl, j) => (
+                <span key={j} style={{
+                  background: K.card, border: `1px solid ${K.border}`,
+                  borderRadius: 3, padding: "2px 7px", fontSize: 10,
+                  color: K.text, minWidth: 58, textAlign: "center",
+                }}>{row[j]}</span>
+              ))}
+            </div>
+          ))}
+          <div style={{ display:"flex", gap:4, marginTop:2 }}>
+            {["∂/∂δ","∂/∂Δω","∂/∂E'q"].map((h, j) => (
+              <span key={j} style={{ fontSize:8, color:K.muted,
+                minWidth:58, textAlign:"center" }}>{h}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER TAB PANELS
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -290,7 +515,8 @@ export default function Ch2() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        <PlaceholderPanel tabId={activeTab} />
+        {activeTab === "pole-map3"       && <PoleMap3         sys={sys} params={params} />}
+        {activeTab !== "pole-map3"       && <PlaceholderPanel tabId={activeTab} />}
       </div>
     </>
   );

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import Ch2 from './ps/Ch2.jsx';
 
 // ═══════════════════════════════════════════════════════════════════
 //  PALETTE
@@ -1100,6 +1101,7 @@ function TheoryPanel({ sys, params }) {
 export default function PowerSystems() {
   const [params, setParams] = useState(DEFAULTS);
   const [activeTab, setTab] = useState("power-angle");
+  const [chapter, setChapter] = useState('ch1');
 
   const setP = (k, v) => setParams(p => {
     const next = { ...p, [k]: +v };
@@ -1127,6 +1129,26 @@ export default function PowerSystems() {
       fontFamily: "'IBM Plex Mono','Fira Code',Consolas,monospace",
     }}>
 
+      {/* CHAPTER NAV */}
+      <div style={{
+        background: K.bg, borderBottom: `1px solid ${K.border}`,
+        padding: "5px 20px", display: "flex", gap: 6, flexShrink: 0,
+      }}>
+        {[
+          { id: 'ch1', label: 'Ch.1 — 2nd Order Classical' },
+          { id: 'ch2', label: 'Ch.2 — 3rd Order Flux Decay' },
+        ].map(({ id, label }) => (
+          <button key={id} onClick={() => setChapter(id)} style={{
+            background: chapter === id ? K.surf : 'transparent',
+            border: `1px solid ${chapter === id ? K.orange : K.border}`,
+            color: chapter === id ? K.orange : K.muted,
+            borderRadius: 4, padding: "3px 14px", fontSize: 11,
+            cursor: "pointer", fontFamily: "inherit",
+          }}>{label}</button>
+        ))}
+      </div>
+
+      {chapter === 'ch1' && (<>
       {/* HEADER */}
       <div style={{
         background: K.surf, borderBottom: `1px solid ${K.border}`,
@@ -1226,6 +1248,8 @@ export default function PowerSystems() {
         {activeTab === "system"         && <SystemPanel        sys={sys} params={params} />}
         {activeTab === "theory"         && <TheoryPanel        sys={sys} params={params} />}
       </div>
+      </>)}
+      {chapter === 'ch2' && <Ch2 />}
     </div>
   );
 }

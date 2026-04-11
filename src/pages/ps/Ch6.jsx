@@ -333,6 +333,165 @@ function frequencyResponse6(sys,p){
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  POLE MAP  (7 eigenvalues; Ks sweep overlay)
+// ═══════════════════════════════════════════════════════════════════
+function PoleMap6({ sys, params }) {
+  const W=680, H=420, ml=60, mr=24, mt=20, mb=44;
+  const pw=W-ml-mr, ph=H-mt-mb;
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+
+  const {roots,stable}=sys;
+
+  const locus=useMemo(()=>{
+    const pts=[];
+    [0,1,2,3,5,7,10,15,20,25,30].forEach(Ks=>{
+      const p2={...params,Ks};
+      const eq=equilibriumAvr6(p2); if(!eq) return;
+      const A2=numJacobian7(eq.x0,p2,eq.Vref);
+      const rs=polyRootsN(charPolyN(A2,7),7);
+      rs.forEach(r=>pts.push({re:r.re,im:r.im,Ks,stable:rs.every(r2=>r2.re<0)}));
+    });
+    return pts;
+  },[params.H,params.D,params.Ka,params.Te,params.Td0p,params.T1,params.T2,params.Tw]);
+
+  const allRe=[...roots.map(r=>r.re),...locus.map(p=>p.re),-0.5];
+  const allIm=[...roots.map(r=>Math.abs(r.im)),...locus.map(p=>Math.abs(p.im)),1];
+  const reMin=Math.min(...allRe)-0.3, reMax=Math.max(...allRe.filter(v=>v<1),0.2)+0.2;
+  const imMax=Math.max(...allIm)*1.2+0.5;
+
+  const px=v=>ml+lin(v,reMin,reMax,0,pw);
+  const py=v=>mt+lin(v,imMax,-imMax,0,ph);
+
+  const modeColors=[K.blue,K.blue,K.amber,K.teal,K.orange,K.purple,K.purple];
+  const modeLabels=["EM mode","EM mode*","Field mode","Exciter mode","PSS washout","PSS lead-lag 1","PSS lead-lag 2"];
+
+  return (
+    <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+      <svg width={W} height={H} style={{background:K.grid,borderRadius:6,flexShrink:0}}>
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        <line x1={px(0)} y1={mt} x2={px(0)} y2={H-mb} stroke={K.border} strokeWidth={1}/>
+        {px(0)<W-mr&&<rect x={px(0)} y={mt} width={Math.max(0,W-mr-px(0))} height={ph} fill="rgba(240,96,110,0.05)"/>}
+        {locus.map((p,i)=>(
+          <circle key={i} cx={px(p.re)} cy={py(p.im)} r={2.5}
+            fill={p.stable?K.muted:K.red} opacity={0.45}/>
+        ))}
+        {roots.map((r,i)=>(
+          <g key={i}>
+            <line x1={px(r.re)-6} y1={py(r.im)} x2={px(r.re)+6} y2={py(r.im)} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+            <line x1={px(r.re)} y1={py(r.im)-6} x2={px(r.re)} y2={py(r.im)+6} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+            {r.im!==0&&(
+              <>
+                <line x1={px(r.re)-6} y1={py(-r.im)} x2={px(r.re)+6} y2={py(-r.im)} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+                <line x1={px(r.re)} y1={py(-r.im)-6} x2={px(r.re)} y2={py(-r.im)+6} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+              </>
+            )}
+            <text x={px(r.re)+8} y={py(r.im)+4} fill={modeColors[i]||K.purple} fontSize={9}>
+              {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+            </text>
+          </g>
+        ))}
+        <text x={W/2} y={H-6} textAnchor="middle" fill={K.muted} fontSize={11}>Real part σ [rad/s]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={11} transform={`rotate(-90,12,${H/2})`}>Imag ω [rad/s]</text>
+        <text x={W-mr} y={mt-5} textAnchor="end" fill={K.muted} fontSize={9}>Ks sweep →</text>
+      </svg>
+      <div style={{flex:1,minWidth:200,display:"flex",flexDirection:"column",gap:8}}>
+        <div style={{background:K.card,borderRadius:6,padding:12,border:`1px solid ${stable?K.green:K.red}`}}>
+          <div style={{color:stable?K.green:K.red,fontWeight:700,fontSize:13}}>{stable?"STABLE":"UNSTABLE"}</div>
+          <div style={{color:K.muted,fontSize:11,marginTop:4}}>Ks={params.Ks}  Tw={params.Tw}s  T1/T2={params.T1}/{params.T2}</div>
+          <div style={{color:K.teal,fontSize:11}}>PSS phase lead @ ωem: {f1(sys.phaseAdvance)}°</div>
+        </div>
+        {roots.map((r,i)=>(
+          <div key={i} style={{background:K.surf,borderRadius:6,padding:8,borderLeft:`3px solid ${modeColors[i]||K.purple}`}}>
+            <div style={{color:modeColors[i]||K.purple,fontSize:10,fontWeight:600}}>{modeLabels[i]||`Mode ${i+1}`}</div>
+            <div style={{color:K.text,fontSize:11,marginTop:2}}>
+              {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+              {Math.abs(r.im)>0.1?` ζ=${f3(-r.re/Math.hypot(r.re,r.im))}`:` τ=${f2(-1/r.re)}s`}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION  (ζ_EM vs Ks)
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const W=680, H=200, ml=56, mr=20, mt=16, mb=34;
+  const pw=W-ml-mr, ph=H-mt-mb;
+
+  const sweep=useMemo(()=>{
+    const pts=[];
+    for(let Ks=0;Ks<=30;Ks+=0.5){
+      const p2={...params,Ks};
+      const eq=equilibriumAvr6(p2); if(!eq) continue;
+      const A2=numJacobian7(eq.x0,p2,eq.Vref);
+      const rs=polyRootsN(charPolyN(A2,7),7);
+      rs.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+      const em=rs.find(r=>Math.abs(r.im)>0.3);
+      if(!em) continue;
+      const wn=Math.hypot(em.re,em.im);
+      pts.push({Ks,sigma:em.re,zeta:wn>0?-em.re/wn:1,wn});
+    }
+    return pts;
+  },[params.H,params.D,params.Ka,params.Te,params.Td0p,params.T1,params.T2,params.Tw,params.Xd,params.Xdp]);
+
+  if(!sweep.length) return <div style={{color:K.muted,padding:32}}>Insufficient sweep data.</div>;
+
+  const zetaMax=Math.max(...sweep.map(p=>p.zeta),0.3)+0.02;
+  const zetaMin=Math.min(...sweep.map(p=>p.zeta),-0.05)-0.02;
+  const sigMax=Math.max(...sweep.map(p=>p.sigma),0.05)+0.02;
+  const sigMin=Math.min(...sweep.map(p=>p.sigma))-0.05;
+  const Ks2x=v=>ml+lin(v,0,30,0,pw);
+  const pyZ=v=>mt+lin(v,zetaMax,zetaMin,0,ph);
+  const pyS=v=>mt+lin(v,sigMax,sigMin,0,ph);
+
+  const bestZeta=sweep.reduce((best,p)=>p.zeta>best.zeta?p:best,sweep[0]);
+  const overGainKs=sweep.find(p=>p.sigma>0)?.Ks;
+
+  const zetaPath=svgPath(sweep,p=>Ks2x(p.Ks),p=>pyZ(p.zeta));
+  const sigPath =svgPath(sweep,p=>Ks2x(p.Ks),p=>pyS(p.sigma));
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14}}>
+      <div style={{background:K.card,borderRadius:6,padding:12,fontSize:12,color:K.text}}>
+        <strong style={{color:K.orange}}>Eigenvalue Loci — PSS Gain Sweep (Ks = 0 → 30)</strong>
+        <span style={{marginLeft:16,color:K.green}}>Optimal Ks ≈ {bestZeta.Ks} (ζ={f3(bestZeta.zeta)})</span>
+        {overGainKs&&<span style={{marginLeft:16,color:K.red}}>⚠ Over-gain instability near Ks ≈ {overGainKs}</span>}
+      </div>
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginLeft:ml,marginBottom:4}}>Damping ratio ζ of EM mode vs Ks</div>
+        <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+          <line x1={ml} y1={pyZ(0)} x2={W-mr} y2={pyZ(0)} stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.7}/>
+          <line x1={ml} y1={pyZ(0.05)} x2={W-mr} y2={pyZ(0.05)} stroke={K.green} strokeWidth={1} strokeDasharray="3,3" opacity={0.5}/>
+          <path d={zetaPath} fill="none" stroke={K.amber} strokeWidth={2}/>
+          <circle cx={Ks2x(bestZeta.Ks)} cy={pyZ(bestZeta.zeta)} r={5} fill={K.green}/>
+          {overGainKs&&<line x1={Ks2x(overGainKs)} y1={mt} x2={Ks2x(overGainKs)} y2={H-mb} stroke={K.red} strokeWidth={1.5} strokeDasharray="5,4"/>}
+          <circle cx={Ks2x(params.Ks)} cy={pyZ(sweep.find(p=>Math.abs(p.Ks-params.Ks)<0.3)?.zeta??0)} r={5} fill={K.orange}/>
+          <text x={ml} y={mt-4} fill={K.muted} fontSize={10}>ζ</text>
+          <text x={W/2} y={H-3} textAnchor="middle" fill={K.muted} fontSize={9}>Ks</text>
+          {[zetaMin,0,0.05,zetaMax].map((v,i)=><text key={i} x={ml-4} y={pyZ(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(v)}</text>)}
+        </svg>
+      </div>
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginLeft:ml,marginBottom:4}}>Real part σ of EM mode vs Ks</div>
+        <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+          <line x1={ml} y1={pyS(0)} x2={W-mr} y2={pyS(0)} stroke={K.green} strokeWidth={1} strokeDasharray="4,3" opacity={0.6}/>
+          <path d={sigPath} fill="none" stroke={K.blue} strokeWidth={2}/>
+          {overGainKs&&<line x1={Ks2x(overGainKs)} y1={mt} x2={Ks2x(overGainKs)} y2={H-mb} stroke={K.red} strokeWidth={1.5} strokeDasharray="5,4"/>}
+          <circle cx={Ks2x(params.Ks)} cy={pyS(sweep.find(p=>Math.abs(p.Ks-params.Ks)<0.3)?.sigma??0)} r={5} fill={K.orange}/>
+          <text x={ml} y={mt-4} fill={K.muted} fontSize={10}>σ</text>
+          <text x={W/2} y={H-3} textAnchor="middle" fill={K.muted} fontSize={9}>Ks</text>
+          {[sigMin,0,sigMax].map((v,i)=><text key={i} x={ml-4} y={pyS(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(v)}</text>)}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch6() {

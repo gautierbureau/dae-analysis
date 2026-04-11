@@ -458,4 +458,104 @@ function BifurcationPanel8({ sys, params }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//  SYSTEM PANEL  — A matrix, mode shapes, eigenvalue table
+// ═══════════════════════════════════════════════════════════════════
+function SystemPanel8({ sys }) {
+  const { A, allRoots, modeShapes, a1, a2, b1, b2 } = sys;
+  const modeNames = ["Inter-area", "Inter-area*", "COI damped", "COI neutral"];
+  const modeColors = [K.orange, K.orange, K.blue, K.muted];
+  const stateNames = ["δ₁","Δω₁","δ₂","Δω₂"];
+  const Cell = ({v,col})=>(
+    <td style={{padding:"3px 8px",color:col||K.text,textAlign:"center",
+      border:`1px solid ${K.border}`,fontFamily:"monospace",fontSize:11}}>{v}</td>
+  );
+  // Normalize modeShapes: magnitude of each component relative to state 0
+  const normalShapes = modeShapes.map(vs=>{
+    const m0=cmag(vs[0])||1;
+    return vs.map(v=>({mag:cmag(v)/m0, phase:Math.atan2(v.im,v.re)*180/Math.PI}));
+  });
+
+  // For visualization: show mode shape bars for inter-area mode (index 0)
+  const iaShape = normalShapes[0];
+  const maxMag = Math.max(...iaShape.map(s=>s.mag), 1);
+
+  return (
+    <div style={{padding:12,display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+      {/* Left: A matrix + eigenvalue table */}
+      <div>
+        <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>
+          Linearised A Matrix (4×4 Two-Machine)
+        </div>
+        <div style={{overflowX:"auto",marginBottom:10}}>
+          <table style={{borderCollapse:"collapse",fontSize:10}}>
+            <thead>
+              <tr><td style={{padding:"2px 6px",color:K.muted,fontSize:9}}/>
+                {stateNames.map(s=><th key={s} style={{padding:"2px 6px",color:K.muted,fontSize:9,textAlign:"center"}}>{s}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {A.map((row,i)=>(
+                <tr key={i}>
+                  <td style={{padding:"2px 6px",color:K.muted,fontSize:9}}>{stateNames[i]}'</td>
+                  {row.map((v,j)=><Cell key={j} v={v===0?"0":f3(v)} col={v!==0?K.blue:K.muted}/>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{marginBottom:6,color:K.text,fontSize:11,fontWeight:600}}>Eigenvalues</div>
+        {allRoots.map((r,i)=>(
+          <div key={i} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"4px 8px",marginBottom:4,
+            display:"flex",justifyContent:"space-between",fontSize:10}}>
+            <span style={{color:modeColors[i],fontWeight:600}}>{modeNames[i]}</span>
+            <span style={{color:K.text,fontFamily:"monospace"}}>
+              {f3(r.re)}{r.im>=0?"+":""}{f3(r.im)}j
+            </span>
+            <span style={{color:Math.abs(r.im)>0.01?K.orange:K.blue}}>
+              {Math.abs(r.im)>0.01?`${f2(Math.abs(r.im)/(2*Math.PI))} Hz`:"real"}
+            </span>
+          </div>
+        ))}
+        <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+          <strong style={{color:K.text}}>A matrix structure:</strong> a₁={f3(a1)}, a₂={f3(a2)}, b₁={f3(b1)}, b₂={f3(b2)}.
+          Coupling via ±aᵢ entries: increasing Xtie (weaker tie) reduces aᵢ → lowers ωn.
+        </div>
+      </div>
+      {/* Right: Mode shapes */}
+      <div>
+        <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>
+          Mode Shapes — Participation per State
+        </div>
+        {allRoots.map((r,mi)=>(
+          <div key={mi} style={{marginBottom:8,background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px"}}>
+            <div style={{color:modeColors[mi],fontSize:10,fontWeight:600,marginBottom:4}}>
+              {modeNames[mi]}: {f3(r.re)}{r.im>=0?"+":""}{f3(r.im)}j
+            </div>
+            {normalShapes[mi].map((s,si)=>(
+              <div key={si} style={{display:"flex",alignItems:"center",gap:6,marginBottom:2}}>
+                <span style={{color:K.muted,fontSize:9,width:22,textAlign:"right"}}>{stateNames[si]}</span>
+                <div style={{flex:1,height:10,background:K.dim,borderRadius:2,overflow:"hidden"}}>
+                  <div style={{
+                    width:`${Math.min(100,s.mag/maxMag*100)}%`,
+                    height:"100%",
+                    background:s.phase>90||s.phase<-90?K.red:K.green,
+                    opacity:0.8,
+                  }}/>
+                </div>
+                <span style={{color:s.phase>90||s.phase<-90?K.red:K.green,fontSize:9,width:36,textAlign:"right"}}>
+                  {s.phase>90||s.phase<-90?"anti":"same"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ))}
+        <div style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+          Green bar = in-phase (same direction as δ₁). Red bar = anti-phase (δ₁ vs δ₂ swing in opposite directions → inter-area oscillation).
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // === COMPONENTS APPENDED BELOW ===

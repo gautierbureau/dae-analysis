@@ -641,6 +641,200 @@ function BodePanel6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  SYSTEM PANEL  (7×7 A matrix, PSS phase compensation analysis)
+// ═══════════════════════════════════════════════════════════════════
+function SystemPanel6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const {A, roots, delta0, Eq0, Efd0, Vt0} = sys;
+  const stateLabels=["δ","Δω","E'q","Efd","x_w","x₁","x₂"];
+  const modeColors=[K.blue,K.blue,K.amber,K.teal,K.orange,K.purple,K.purple];
+  const modeLabels=["EM mode","EM mode*","Field","Exciter","PSS washout","PSS lead 1","PSS lead 2"];
+
+  const Cell=({v,hi})=>(
+    <td style={{border:`1px solid ${K.border}`,padding:"2px 6px",textAlign:"right",
+      background:hi?K.dim:K.surf,color:hi?K.orange:K.text,fontSize:10,fontFamily:"monospace"}}>
+      {typeof v==="number"?f3(v):v}
+    </td>
+  );
+
+  // Phase compensation analysis
+  const emMode=roots.find(r=>Math.abs(r.im)>0.3);
+  const wem=emMode?Math.hypot(emMode.re,emMode.im):sys.omega_n;
+  const phaseLead=pssPhaseAt(params,wem);
+
+  // PSS tuning guidance
+  const optT1=(omega)=>{
+    // Single-stage phase: max at T1/T2 = 1/ω² → T1 = 1/(ω·sqrt(T2))
+    // Approximate: T1 = sqrt(T2)/omega
+    return Math.sqrt(params.T2)/omega;
+  };
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:16}}>
+      {/* A matrix (7×7 — show top 4×4 + PSS sub-block) */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginBottom:6}}>7×7 State Matrix A (numerical Jacobian) — first 4 states</div>
+        <table style={{borderCollapse:"collapse"}}>
+          <thead><tr><td style={{width:24}}/>
+            {stateLabels.slice(0,5).map(l=><th key={l} style={{color:K.muted,fontSize:9,padding:"2px 6px"}}>{l}</th>)}
+            <th style={{color:K.muted,fontSize:9,padding:"2px 6px"}}>…</th>
+          </tr></thead>
+          <tbody>{A.slice(0,5).map((row,i)=>(
+            <tr key={i}>
+              <td style={{color:K.muted,fontSize:9,paddingRight:4}}>{stateLabels[i]}</td>
+              {row.slice(0,5).map((v,j)=><Cell key={j} v={v} hi={Math.abs(v)>0.3&&i!==j}/>)}
+              <td style={{color:K.muted,fontSize:10,paddingLeft:6}}>…</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <div style={{color:K.muted,fontSize:10,marginTop:4}}>PSS sub-block (rows/cols 5–7) are decoupled except via Δω and Efd inputs.</div>
+      </div>
+      {/* Equilibrium */}
+      <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+        {[["δ₀",`${f1(delta0*180/Math.PI)}°`,K.blue],["E'q₀",f3(Eq0),K.amber],
+          ["Efd₀",f3(Efd0),K.purple],["Vt₀",f3(Vt0),K.green],["Vref",f3(sys.Vref),K.teal]
+        ].map(([l,v,c])=>(
+          <div key={l} style={{background:K.card,borderRadius:6,padding:"5px 12px",border:`1px solid ${K.border}`}}>
+            <div style={{color:K.muted,fontSize:10}}>{l}</div>
+            <div style={{color:c,fontSize:13,fontWeight:600}}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {/* PSS Phase compensation */}
+      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+        <div style={{background:K.card,borderRadius:6,padding:14,flex:1,minWidth:220}}>
+          <div style={{color:K.teal,fontSize:12,fontWeight:600,marginBottom:8}}>PSS Phase Compensation</div>
+          <div style={{fontSize:11,color:K.text,lineHeight:1.7}}>
+            <div>EM frequency: <span style={{color:K.blue}}>{f3(wem)} rad/s = {f2(wem/(2*Math.PI))} Hz</span></div>
+            <div>Stage 1 phase: <span style={{color:K.blue}}>+{f1((Math.atan(params.T1*wem)-Math.atan(params.T2*wem))*180/Math.PI)}°</span></div>
+            <div>Total lead: <span style={{color:phaseLead>30?K.green:K.amber,fontWeight:600}}>+{f1(phaseLead)}°</span></div>
+            <div style={{marginTop:6,color:K.muted}}>Target: 30–60° total advance to shift EM mode left.</div>
+            <div style={{color:K.muted}}>Suggested T1 ≈ {f3(optT1(wem))} s for this ωem.</div>
+          </div>
+        </div>
+        <div style={{background:K.card,borderRadius:6,padding:14,flex:1,minWidth:220}}>
+          <div style={{color:K.muted,fontSize:11,marginBottom:8}}>Seven Eigenvalues</div>
+          {roots.map((r,i)=>(
+            <div key={i} style={{display:"flex",gap:8,alignItems:"center",marginBottom:4}}>
+              <span style={{color:modeColors[i],fontSize:10,width:80}}>{modeLabels[i]}</span>
+              <span style={{color:K.text,fontSize:10,fontFamily:"monospace"}}>
+                {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+              </span>
+              <span style={{color:K.muted,fontSize:9}}>
+                {Math.abs(r.im)>0.1?`ζ=${f3(-r.re/Math.hypot(r.re,r.im))}`:r.re<0?`τ=${f2(-1/r.re)}s`:""}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  CONTROL PANEL  (PSS gain tuning + pole placement on 7-state)
+// ═══════════════════════════════════════════════════════════════════
+function ControlPanel6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const [sub,setSub]=useState("tune");
+
+  // PSS tuning via simple gain sweep
+  const tuneSweep=useMemo(()=>{
+    const pts=[];
+    for(let Ks=0;Ks<=20;Ks+=0.25){
+      const p2={...params,Ks};
+      const eq=equilibriumAvr6(p2); if(!eq) continue;
+      const A2=numJacobian7(eq.x0,p2,eq.Vref);
+      const rs=polyRootsN(charPolyN(A2,7),7);
+      rs.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+      const em=rs.find(r=>Math.abs(r.im)>0.3);
+      if(!em) continue;
+      const wn=Math.hypot(em.re,em.im);
+      pts.push({Ks,sigma:em.re,zeta:wn>0?-em.re/wn:1});
+    }
+    return pts;
+  },[params.H,params.D,params.Ka,params.Te,params.Td0p,params.T1,params.T2,params.Tw]);
+
+  const bestPt=tuneSweep.length?tuneSweep.reduce((b,p)=>p.zeta>b.zeta?p:b,tuneSweep[0]):null;
+  const curPt=tuneSweep.find(p=>Math.abs(p.Ks-params.Ks)<0.3);
+
+  const W=480, H=160, ml=54, mr=20, mt=14, mb=28, pw=W-ml-mr, ph=H-mt-mb;
+  const pyZ=v=>mt+lin(v,0.4,-0.1,0,ph);
+  const pxK=v=>ml+lin(v,0,20,0,pw);
+  const zetaPath=svgPath(tuneSweep,p=>pxK(p.Ks),p=>pyZ(p.zeta));
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:0,marginBottom:14,borderRadius:6,overflow:"hidden",border:`1px solid ${K.border}`,width:"fit-content"}}>
+        {[["tune","◎ PSS Gain Tuning"],["lead","〜 Phase Lead Design"]].map(([id,lbl])=>(
+          <button key={id} onClick={()=>setSub(id)} style={{
+            padding:"7px 20px",border:"none",cursor:"pointer",fontSize:12,
+            background:sub===id?K.orange:K.surf,color:sub===id?K.bg:K.text}}>
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {sub==="tune"&&(
+        <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+          <div>
+            <div style={{color:K.muted,fontSize:11,marginBottom:6}}>ζ of EM mode vs Ks (T1={params.T1}, T2={params.T2})</div>
+            <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+              <line x1={ml} y1={pyZ(0)} x2={W-mr} y2={pyZ(0)} stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.7}/>
+              <line x1={ml} y1={pyZ(0.05)} x2={W-mr} y2={pyZ(0.05)} stroke={K.green} strokeWidth={1} strokeDasharray="3,3" opacity={0.5}/>
+              <path d={zetaPath} fill="none" stroke={K.amber} strokeWidth={2}/>
+              {bestPt&&<circle cx={pxK(bestPt.Ks)} cy={pyZ(bestPt.zeta)} r={5} fill={K.green}/>}
+              {curPt&&<circle cx={pxK(curPt.Ks)} cy={pyZ(curPt.zeta)} r={5} fill={K.orange}/>}
+              <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={9}>Ks</text>
+              {[-0.1,0,0.05,0.2,0.4].map((v,i)=><text key={i} x={ml-4} y={pyZ(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(v)}</text>)}
+            </svg>
+          </div>
+          <div style={{flex:1,minWidth:200,display:"flex",flexDirection:"column",gap:10}}>
+            {bestPt&&(
+              <div style={{background:K.card,borderRadius:6,padding:12,borderLeft:`3px solid ${K.green}`}}>
+                <div style={{color:K.green,fontSize:12,fontWeight:600}}>Optimal: Ks = {bestPt.Ks}</div>
+                <div style={{color:K.muted,fontSize:11}}>ζ = {f3(bestPt.zeta)}</div>
+              </div>
+            )}
+            {curPt&&(
+              <div style={{background:K.card,borderRadius:6,padding:12,borderLeft:`3px solid ${K.orange}`}}>
+                <div style={{color:K.orange,fontSize:12,fontWeight:600}}>Current: Ks = {params.Ks}</div>
+                <div style={{color:K.muted,fontSize:11}}>ζ = {f3(curPt.zeta)}</div>
+              </div>
+            )}
+            <div style={{background:K.surf,borderRadius:6,padding:10,fontSize:11,color:K.muted}}>
+              Green circle: maximum ζ.<br/>
+              Orange circle: current Ks.<br/>
+              Increase Ks beyond optimum → over-gain → ζ decreases again.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sub==="lead"&&(
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          <div style={{background:K.card,borderRadius:6,padding:14}}>
+            <div style={{color:K.teal,fontSize:12,fontWeight:600,marginBottom:8}}>Phase Lead Design at ωem = {f3(sys.omega_n)} rad/s</div>
+            <div style={{fontSize:11,color:K.text,lineHeight:1.8}}>
+              <div><strong style={{color:K.blue}}>Step 1:</strong> Measure system phase lag at ωem from Bode plot.</div>
+              <div><strong style={{color:K.blue}}>Step 2:</strong> Divide required compensation by 2 (two lead-lag stages).</div>
+              <div><strong style={{color:K.blue}}>Step 3:</strong> For each stage, single-stage max lead φ = arcsin((T1/T2−1)/(T1/T2+1))</div>
+              <div style={{marginLeft:20}}>→ solve for T1/T2, then set T1·T2 = 1/ωem² for centre frequency.</div>
+              <div><strong style={{color:K.blue}}>Step 4:</strong> Tune Ks on bifurcation tab to maximise ζ.</div>
+            </div>
+            <div style={{marginTop:10,background:K.dim,borderRadius:6,padding:10,fontSize:11}}>
+              <div style={{color:K.muted}}>Current: T1={params.T1} s, T2={params.T2} s → T1/T2 = {f2(params.T1/params.T2)}</div>
+              <div style={{color:K.teal}}>Stage max lead: {f1((Math.asin((params.T1/params.T2-1)/(params.T1/params.T2+1))*180/Math.PI))}°</div>
+              <div style={{color:K.teal}}>Total at ωem: {f1(pssPhaseAt(params,sys.omega_n))}°</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch6() {

@@ -974,6 +974,159 @@ function SystemPanel3({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION TAB — eigenvalue locus vs T'd0 and vs Pm
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel3({ sys, params }) {
+  // Sweep T'd0 and Pm; track all 3 eigenvalue real parts
+  const sweep = useMemo(() => {
+    const base = { ...params };
+    const td0Vals = Array.from({ length: 40 }, (_, i) => 1 + i * 0.35); // 1→14.65
+    const pmMax = params.Efd * params.V / (params.Xdp + params.Xs) * 0.98;
+    const pmVals = Array.from({ length: 40 }, (_, i) =>
+      0.1 + i * (Math.min(pmMax, 1.3) - 0.1) / 39
+    );
+    const byTd0 = td0Vals.map(td0 => {
+      const s = computeSmib3({ ...base, Td0p: td0 });
+      if (!s) return { td0, roots: null };
+      return { td0, roots: s.roots };
+    });
+    const byPm = pmVals.map(pm => {
+      const s = computeSmib3({ ...base, Pm: pm });
+      if (!s) return { pm, roots: null };
+      return { pm, roots: s.roots };
+    });
+    return { byTd0, byPm };
+  }, [params]);
+
+  const W = 400, H_svg = 220;
+  const ml = 52, mr = 16, mt = 16, mb = 36;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  // Plot: x = parameter, y = λ real part (one line per eigenvalue)
+  const renderLocus = (data, xKey, xLabel, xMin, xMax) => {
+    const validPts = data.filter(d => d.roots);
+    if (!validPts.length) return null;
+    const allRe = validPts.flatMap(d => d.roots.map(r => r.re));
+    const reMin = Math.min(...allRe) - 0.5;
+    const reMax = Math.max(...allRe, 0.1) + 0.5;
+
+    const px = v => lin(v, xMin, xMax, ml, ml + pw);
+    const py = v => lin(v, reMin, reMax, mt + ph, mt);
+    const y0 = py(0);
+
+    // paths for each eigenvalue index
+    const paths = [0, 1, 2].map(idx => ({
+      d: validPts.map((d, i) =>
+        `${i === 0 ? "M" : "L"}${px(d[xKey]).toFixed(1)},${py(d.roots[idx].re).toFixed(1)}`
+      ).join(" "),
+      col: idx < 2 ? K.blue : K.teal,
+    }));
+
+    // x ticks
+    const xStep = (xMax - xMin) / 4;
+    const xTicks = Array.from({ length: 5 }, (_, i) =>
+      Math.round((xMin + i * xStep) * 10) / 10
+    );
+
+    return (
+      <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} rx={2} />
+        {/* Stability boundary */}
+        <line x1={ml} y1={y0} x2={ml+pw} y2={y0}
+          stroke={K.green} strokeWidth={0.8} strokeDasharray="3 3" />
+        <text x={ml+pw-2} y={y0-3} textAnchor="end"
+          fill={K.green} fontSize={8}>stable boundary</text>
+        {/* Eigenvalue loci */}
+        {paths.map(({ d, col }, i) => (
+          <path key={i} d={d} fill="none" stroke={col} strokeWidth={1.5} />
+        ))}
+        {/* Current value marker */}
+        {sys && (
+          <line x1={px(params[xKey === 'td0' ? 'Td0p' : 'Pm'])}
+            y1={mt} x2={px(params[xKey === 'td0' ? 'Td0p' : 'Pm'])} y2={mt+ph}
+            stroke={K.orange} strokeWidth={1} strokeDasharray="4 3" />
+        )}
+        {/* Axes */}
+        <text x={ml+pw/2} y={mt+ph+28} textAnchor="middle"
+          fill={K.muted} fontSize={9}>{xLabel}</text>
+        <text x={10} y={mt+ph/2} textAnchor="middle" fill={K.muted} fontSize={9}
+          transform={`rotate(-90, 10, ${mt+ph/2})`}>Re(λ)</text>
+        {xTicks.map((v, i) => (
+          <text key={i} x={px(v)} y={mt+ph+12} textAnchor="middle"
+            fill={K.muted} fontSize={7.5}>{v.toFixed(1)}</text>
+        ))}
+        {/* y ticks */}
+        {[reMin, 0, reMax].map((v, i) => (
+          <text key={i} x={ml-4} y={py(v)+4} textAnchor="end"
+            fill={K.muted} fontSize={7.5}>{v.toFixed(1)}</text>
+        ))}
+        {/* Legend */}
+        {[{col:K.blue,label:"EM pair (Re)"},
+          {col:K.teal,label:"Electrical λ₃"}].map(({col,label},i) => (
+          <g key={i}>
+            <line x1={ml+4} y1={mt+8+i*12} x2={ml+16} y2={mt+8+i*12}
+              stroke={col} strokeWidth={1.5} />
+            <text x={ml+18} y={mt+12+i*12} fill={col} fontSize={8}>{label}</text>
+          </g>
+        ))}
+      </svg>
+    );
+  };
+
+  const pmMax = params.Efd * params.V / (params.Xdp + params.Xs) * 0.98;
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"12px 20px",
+      display:"flex", flexDirection:"column", gap:16 }}>
+      <div style={{ color:K.white, fontWeight:700, fontSize:13,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:6 }}>
+        Eigenvalue Loci — Parameter Sweeps
+      </div>
+
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+        <div>
+          <div style={{ color:K.teal, fontSize:11, marginBottom:4 }}>
+            vs T'd0 (open-circuit time constant)
+          </div>
+          {renderLocus(sweep.byTd0, 'td0', "T'd0 [s]", 1, 15)}
+          <div style={{ fontSize:10, color:K.muted, marginTop:4, lineHeight:1.6 }}>
+            As T'd0 → 0, the electrical pole λ₃ → −∞ (fast flux response).
+            As T'd0 → ∞, λ₃ → 0 (very slow flux decay — near bifurcation).
+          </div>
+        </div>
+        <div>
+          <div style={{ color:K.orange, fontSize:11, marginBottom:4 }}>
+            vs Pm (mechanical power loading)
+          </div>
+          {renderLocus(sweep.byPm, 'pm', "Pm [p.u.]", 0.1, Math.min(pmMax, 1.3))}
+          <div style={{ fontSize:10, color:K.muted, marginTop:4, lineHeight:1.6 }}>
+            As Pm → Pmax the EM mode poles approach the imaginary axis
+            (saddle-node bifurcation), similar to the 2nd-order case.
+            T'd0 shifts the exact bifurcation point via E'q interaction.
+          </div>
+        </div>
+      </div>
+
+      {/* Physical annotations */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+        {[
+          ["λ₃ ≈ −1/T'd0 (approx.)", "Electrical pole ~ open-circuit TC inverse"],
+          ["EM frequency",           `≈ ${sys ? f3(Math.abs((sys.roots.find(r=>r.im!==0)||{im:0}).im)/(2*Math.PI)) : "—"} Hz`],
+          ["Saddle-node",            "Pm → Pmax(E'q₀)"],
+          ["Hopf bifurcation",       "possible if D small and T'd0 large"],
+        ].map(([k, v]) => (
+          <div key={k} style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:4, padding:"7px 10px" }}>
+            <div style={{ color:K.muted, fontSize:9.5 }}>{k}</div>
+            <div style={{ color:K.white, fontSize:11, marginTop:2 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  THEORY TAB — model equations, 2nd vs 3rd comparison, residue
 // ═══════════════════════════════════════════════════════════════════
 function TheoryPanel3({ sys, params }) {
@@ -1244,10 +1397,11 @@ export default function Ch2() {
         {activeTab === "time-domain3"    && <TimeDomain3     sys={sys} params={params} />}
         {activeTab === "pole-map3"       && <PoleMap3        sys={sys} params={params} />}
         {activeTab === "system3"         && <SystemPanel3    sys={sys} params={params} />}
-        {activeTab === "theory3"         && <TheoryPanel3    sys={sys} params={params} />}
+        {activeTab === "bifurcation3"    && <BifurcationPanel3 sys={sys} params={params} />}
+        {activeTab === "theory3"         && <TheoryPanel3      sys={sys} params={params} />}
         {activeTab !== "phase-portrait3" && activeTab !== "time-domain3"
           && activeTab !== "pole-map3" && activeTab !== "system3"
-          && activeTab !== "theory3" && (
+          && activeTab !== "bifurcation3" && activeTab !== "theory3" && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

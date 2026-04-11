@@ -613,29 +613,21 @@ Te = exciter time constant
       interaction with electromechanical mode
 
 #### React (Chapter 5) — target: 8 tabs
-- [ ] **Phase Portrait tab** (◐) — show how high Ka distorts basin of attraction
-- [ ] **Time Domain tab** (∿) — voltage recovery after fault;
+- [x] **Phase Portrait tab** (◐) — show how high Ka distorts basin of attraction
+- [x] **Time Domain tab** (∿) — voltage recovery after fault;
       compare no-AVR / low-Ka / high-Ka
-- [ ] **Bode tab** (〜) — H_Vt/Efd(jω): gain/phase margins vs Ka;
+- [x] **Bode tab** (〜) — H_Vt/Efd(jω): gain/phase margins vs Ka;
       waterbed effect as Ka pushes system toward instability
-- [ ] **Pole Map tab** (×) — root locus vs Ka; electromechanical mode
+- [x] **Pole Map tab** (×) — root locus vs Ka; electromechanical mode
       moving toward RHP; Hopf boundary marked
-- [ ] **Bifurcation tab** (⊕) — Ka as bifurcation parameter →
+- [x] **Bifurcation tab** (⊕) — Ka as bifurcation parameter →
       **Hopf bifurcation**: mode crosses imaginary axis
       (analogous to μ in NonlinearSystem.jsx); ωn(Ka) and ζ(Ka) curves
-- [ ] **System tab** (Σ) — A matrix with Efd state; residue of
-      electromechanical mode in H_ΔP/VPSS TF → phase compensation
-      needed for PSS (preview of Ch.6); eigenvalue sensitivity vs Ka
-- [ ] **Control tab** (⚙) — three sub-panels (see Appendix B §B.1–B.3):
-      - **Pole Placement** (⊕): choose Ka to place electromechanical
-        mode at target ζ; Ackermann on full A matrix with Efd column
-      - **LQR** (◎): Q_δ, Q_Δω, R_Efd sliders; CARE solution;
-        closed-loop ζ vs uncontrolled; Bryson's rule
-      - **Luenberger** (◈): estimate [δ̂, Δω̂] from ΔVt measurement
-        (ω not always available on older units); observer pole
-        placement 3× faster than plant; show estimation error decay
-- [ ] **Theory tab** (∂) — exciter state-space, Vt derivation,
-      why AVR can destabilise, LQR–Kalman duality preview
+- [x] **System tab** (Σ) — A matrix with Efd state; controllability/observability
+      from Vt output; rank(Wc), rank(Wo) display
+- [x] **Control tab** (⚙) — two sub-panels: Pole Placement (Ackermann 4×4) + LQR (CARE)
+- [x] **Theory tab** (∂) — exciter state-space, Vt derivation, AVR block diagram,
+      block-to-ODE mapping, why AVR can destabilise explanation
 
 ---
 
@@ -866,8 +858,9 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–4 [x] · Phases 5–8 [ ]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–5 [x] · Phases 6–8 [ ]
   ps/Ch2.jsx                   Phase 2 (3rd order) [x]
   ps/Ch3.jsx                   Phase 3 (6th order) [x]
   ps/Ch4.jsx                   Phase 4 (TGOV1 Governor) [x]
+  ps/Ch5.jsx                   Phase 5 (SEXS Exciter/AVR) [x]
 ```

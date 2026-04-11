@@ -839,6 +839,383 @@ function SystemPanel6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  THEORY TAB
+// ═══════════════════════════════════════════════════════════════════
+function TheoryPanel6({ sys, params }) {
+  const { Xd, Xdp, Xdpp, Xq, Xqp, Xqpp, Xline, Td0p, Tq0p, Td0pp, Tq0pp, f0, H } = params;
+  const stiffRatio = Td0p / Td0pp;
+  const h_max_rk4 = 2.785 / (1 / Td0pp);
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"16px 24px",
+      display:"flex", flexDirection:"column", gap:18 }}>
+
+      <div style={{ color:K.white, fontWeight:700, fontSize:14,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:8 }}>
+        6th Order Model — State Equations (Anderson-Fouad)
+      </div>
+
+      {/* State equations */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, textTransform:"uppercase",
+          letterSpacing:"0.1em", marginBottom:8 }}>Differential Equations</div>
+        <table style={{ borderCollapse:"collapse", fontSize:11, width:"100%" }}>
+          <tbody>
+            {[
+              ["dδ/dt",    "= Δω",                                           K.orange],
+              ["dΔω/dt",   "= (ωs/2H)·(Pm − Pe − D·Δω/ωs)",                K.blue  ],
+              ["dE'q/dt",  "= (−E'q − (Xd−X'd_t)·Id + Efd) / T'd0",       K.teal  ],
+              ["dE'd/dt",  "= (−E'd + (Xq−X'q_t)·Iq) / T'q0",             K.purple],
+              ["dψ₁d/dt",  "= (−ψ₁d + E'q − (X'd_t−X''d_t)·Id) / T''d0", K.amber ],
+              ["dψ₂q/dt",  "= (−ψ₂q − E'd − (X'q_t−X''q_t)·Iq) / T''q0",K.red   ],
+            ].map(([lhs, rhs, col]) => (
+              <tr key={lhs} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                <td style={{ padding:"5px 8px", color:col,
+                  fontFamily:"monospace", fontWeight:700 }}>{lhs}</td>
+                <td style={{ padding:"5px 8px", color:K.text,
+                  fontFamily:"monospace", fontSize:10.5 }}>{rhs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Algebraic equations */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, textTransform:"uppercase",
+          letterSpacing:"0.1em", marginBottom:8 }}>Algebraic Equations (stator, Ra=0)</div>
+        <table style={{ borderCollapse:"collapse", fontSize:11, width:"100%" }}>
+          <tbody>
+            {[
+              ["Id",  "= (ψ₁d − V·cos δ) / X''d_tot",  K.blue  ],
+              ["Iq",  "= (ψ₂q + V·sin δ) / X''q_tot",  K.purple],
+              ["Pe",  "= ψ₁d·Iq − ψ₂q·Id",             K.green ],
+            ].map(([lhs, rhs, col]) => (
+              <tr key={lhs} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                <td style={{ padding:"5px 8px", color:col,
+                  fontFamily:"monospace", fontWeight:700 }}>{lhs}</td>
+                <td style={{ padding:"5px 8px", color:K.text,
+                  fontFamily:"monospace", fontSize:10.5 }}>{rhs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ fontSize:9.5, color:K.muted, marginTop:4 }}>
+          X_t = X + Xline (total reactance). Vd=V sin δ, Vq=V cos δ (Park convention).
+        </div>
+      </div>
+
+      {/* Parameter values */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, textTransform:"uppercase",
+          letterSpacing:"0.1em", marginBottom:8 }}>Current Parameter Values</div>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:5 }}>
+          {[
+            ["X''d_tot", f3(Xdpp + Xline)], ["X''q_tot", f3(Xqpp + Xline)],
+            ["X'd_tot",  f3(Xdp  + Xline)], ["X'q_tot",  f3(Xqp  + Xline)],
+            ["T'd0",     f3(Td0p) + " s"],   ["T'q0",     f3(Tq0p) + " s"],
+            ["T''d0",    f3(Td0pp) + " s"],  ["T''q0",    f3(Tq0pp) + " s"],
+          ].map(([k, v]) => (
+            <div key={k} style={{ background:K.card, border:`1px solid ${K.border}`,
+              borderRadius:4, padding:"5px 8px" }}>
+              <div style={{ color:K.muted, fontSize:8.5,
+                textTransform:"uppercase", letterSpacing:"0.1em" }}>{k}</div>
+              <div style={{ color:K.white, fontSize:12,
+                fontFamily:"monospace" }}>{v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Stiffness and numerical methods */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:6, padding:"10px 14px" }}>
+          <div style={{ color:K.white, fontSize:11, fontWeight:700, marginBottom:6 }}>
+            Stiffness
+          </div>
+          <div style={{ fontSize:10.5, color:K.muted, lineHeight:1.7 }}>
+            Stiffness ratio T'd0/T''d0 ≈{" "}
+            <span style={{ color:K.orange }}>{f1(stiffRatio)}×</span>
+            <br/>
+            RK4 h_max ≈{" "}
+            <span style={{ color:K.red }}>{f3(h_max_rk4)} s</span>
+            {" "}(from T''d0)
+            <br/>
+            Over 8 s simulation: ≥{" "}
+            <span style={{ color:K.amber }}>{Math.ceil(8 / h_max_rk4)} steps</span>
+            <br/>
+            Radau/BDF: stable at h = 0.02 s → only 400 steps.
+          </div>
+        </div>
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:6, padding:"10px 14px" }}>
+          <div style={{ color:K.white, fontSize:11, fontWeight:700, marginBottom:6 }}>
+            Model Reduction Rationale
+          </div>
+          <div style={{ fontSize:10.5, color:K.muted, lineHeight:1.7 }}>
+            Sub-transient poles at ≈−1/T''d0 are≈{f1(stiffRatio)}× faster
+            than the EM mode. For stability studies (t {">"}  0.5 s), these
+            states can be frozen (d(ψ)/dt=0) → 4th order model.
+            Freezing E'd too gives 3rd order. This is the{" "}
+            <em>singular perturbation</em> / model reduction principle.
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION TAB — eigenvalue loci vs T''d0 and T''q0
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel6({ sys, params }) {
+  const sweep = useMemo(() => {
+    const base = { ...params };
+    const n = 30;
+    const byTdpp = Array.from({ length: n }, (_, i) => {
+      const Td0pp = 0.01 + i * (0.11 / (n - 1));
+      const s = computeSmib6({ ...base, Td0pp });
+      return { x: Td0pp, roots: s ? s.roots : null };
+    });
+    const byTqpp = Array.from({ length: n }, (_, i) => {
+      const Tq0pp = 0.02 + i * (0.18 / (n - 1));
+      const s = computeSmib6({ ...base, Tq0pp });
+      return { x: Tq0pp, roots: s ? s.roots : null };
+    });
+    return { byTdpp, byTqpp };
+  }, [params]);
+
+  const W = 380, H_svg = 200;
+  const ml = 52, mr = 12, mt = 14, mb = 34;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  const renderLocus = (data, xLabel, xMin, xMax, curX) => {
+    const valid = data.filter(d => d.roots);
+    if (!valid.length) return null;
+    const allRe = valid.flatMap(d => d.roots.map(r => r.re));
+    const reMin = Math.min(...allRe) * 1.1 - 0.5;
+    const reMax = Math.max(0.5, Math.max(...allRe) + 0.5);
+    const px = v => lin(v, xMin, xMax, ml, ml + pw);
+    const py = v => lin(v, reMin, reMax, mt + ph, mt);
+    const y0 = py(0);
+    // 4 lines per root type, group by |im| signature
+    const paths = [K.blue, K.amber, K.purple, K.red, K.orange].map((col, ri) => ({
+      d: valid.map((d, i) => {
+        const rs = [...d.roots].sort((a, b) => Math.abs(b.im) - Math.abs(a.im));
+        const r = rs[ri];
+        if (!r) return "";
+        return `${i === 0 ? "M" : "L"}${px(d.x).toFixed(1)},${py(r.re).toFixed(1)}`;
+      }).join(" "),
+      col,
+    }));
+    return (
+      <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} rx={2} />
+        <line x1={ml} y1={y0} x2={ml+pw} y2={y0}
+          stroke={K.green} strokeWidth={0.7} strokeDasharray="3 3" />
+        {paths.map(({ d, col }, i) =>
+          d ? <path key={i} d={d} fill="none" stroke={col} strokeWidth={1.4} /> : null
+        )}
+        <line x1={px(curX)} y1={mt} x2={px(curX)} y2={mt+ph}
+          stroke={K.orange} strokeWidth={1} strokeDasharray="4 3" />
+        <text x={ml+pw/2} y={mt+ph+26} textAnchor="middle" fill={K.muted} fontSize={9}>
+          {xLabel}
+        </text>
+        <text x={10} y={mt+ph/2} textAnchor="middle" fill={K.muted} fontSize={9}
+          transform={`rotate(-90, 10, ${mt+ph/2})`}>Re(λ)</text>
+        {[xMin, (xMin+xMax)/2, xMax].map((v,i) => (
+          <text key={i} x={px(v)} y={mt+ph+14} textAnchor="middle"
+            fill={K.muted} fontSize={7.5}>{v.toFixed(3)}</text>
+        ))}
+      </svg>
+    );
+  };
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"12px 20px",
+      display:"flex", flexDirection:"column", gap:14 }}>
+      <div style={{ color:K.white, fontWeight:700, fontSize:13,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:6 }}>
+        Eigenvalue Loci — Sub-Transient Time Constants
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
+        <div>
+          <div style={{ color:K.orange, fontSize:11, marginBottom:4 }}>
+            vs T''d0 (d-axis sub-transient)
+          </div>
+          {renderLocus(sweep.byTdpp, "T''d0 [s]", 0.01, 0.12, params.Td0pp)}
+          <div style={{ fontSize:9.5, color:K.muted, marginTop:4, lineHeight:1.6 }}>
+            As T''d0 → 0: sub-transient d-pole → −∞ (instantaneous flux).
+            EM mode barely shifts — the sub-transient dynamics decouple from
+            the electromechanical swing.
+          </div>
+        </div>
+        <div>
+          <div style={{ color:K.teal, fontSize:11, marginBottom:4 }}>
+            vs T''q0 (q-axis sub-transient)
+          </div>
+          {renderLocus(sweep.byTqpp, "T''q0 [s]", 0.02, 0.20, params.Tq0pp)}
+          <div style={{ fontSize:9.5, color:K.muted, marginTop:4, lineHeight:1.6 }}>
+            q-axis sub-transient pole ≈ −1/T''q0. In salient-pole machines
+            (Xd ≠ Xq), this pole can interact weakly with the EM pair at
+            high loading or large asymmetry.
+          </div>
+        </div>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:8 }}>
+        {[
+          [K.blue,   "EM pair",        "Complex"],
+          [K.amber,  "Field E'q",      "Real ~ −1/T'd0"],
+          [K.purple, "q-transient E'd","Real ~ −1/T'q0"],
+          [K.red,    "Sub-transient",  "Real ~ −1/T''"],
+        ].map(([col, name, desc]) => (
+          <div key={name} style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:4, padding:"6px 8px" }}>
+            <div style={{ width:10, height:10, background:col, borderRadius:2,
+              marginBottom:3 }} />
+            <div style={{ color:col, fontSize:10, fontWeight:700 }}>{name}</div>
+            <div style={{ color:K.muted, fontSize:8.5, marginTop:1 }}>{desc}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT (projected δ–Δω, shows sub-transient kink)
+// ═══════════════════════════════════════════════════════════════════
+function PhasePortrait6({ sys, params }) {
+  // Simulate multiple trajectories from initial δ offsets
+  const trajs = useMemo(() => {
+    if (!sys) return [];
+    const offsets = [-0.5, -0.3, -0.1, 0, 0.1, 0.3, 0.5, 0.7];
+    return offsets.map(dOff => {
+      let x = [...sys.x0]; x[0] += dOff;
+      const pts = [];
+      for (let s = 0; s < 3000; s++) {
+        if (s % 4 === 0) pts.push({ d: x[0], w: x[1], t: s * 5e-4 });
+        x = rk4Step6(ode6, s * 5e-4, x, 5e-4, params, undefined);
+        if (Math.abs(x[0]) > 4 * Math.PI || Math.abs(x[1]) > 30) break;
+      }
+      return pts;
+    });
+  }, [params, sys]);
+
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — adjust parameters
+    </div>
+  );
+
+  const W = 520, H_svg = 420;
+  const ml = 56, mr = 24, mt = 20, mb = 40;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  const allD = trajs.flatMap(t => t.map(p => p.d));
+  const allW = trajs.flatMap(t => t.map(p => p.w));
+  const dLo = Math.min(...allD, sys.x0[0] - 0.3);
+  const dHi = Math.max(...allD, sys.x0[0] + 0.3);
+  const wLo = Math.min(...allW, -0.2);
+  const wHi = Math.max(...allW, 0.2);
+  const px = d => lin(d, dLo, dHi, ml, ml + pw);
+  const py = w => lin(w, wLo, wHi, mt + ph, mt);
+  const y0 = py(0);
+
+  const { Td0pp, Tq0pp } = params;
+  // Sub-transient kink time ≈ max(T''d0, T''q0)
+  const kinkTime = Math.max(Td0pp, Tq0pp) * 4;
+
+  return (
+    <div style={{ display:"flex", height:"100%", overflow:"hidden" }}>
+      <div style={{ flex:"0 0 auto", padding:"12px 0 12px 12px", overflowY:"auto" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+          <defs>
+            <clipPath id="pp6-clip">
+              <rect x={ml} y={mt} width={pw} height={ph} />
+            </clipPath>
+          </defs>
+          <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} rx={3} />
+          <line x1={ml} y1={y0} x2={ml+pw} y2={y0}
+            stroke={K.muted} strokeWidth={0.8} strokeDasharray="4 3" />
+          {/* Trajectories coloured: early (blue) vs late (teal) */}
+          {trajs.map((traj, ti) =>
+            traj.slice(1).map((pt, si) => {
+              const prev = traj[si];
+              const early = prev.t < kinkTime;
+              return (
+                <line key={`${ti}-${si}`}
+                  x1={px(prev.d)} y1={py(prev.w)}
+                  x2={px(pt.d)}   y2={py(pt.w)}
+                  stroke={early ? K.orange : K.blue}
+                  strokeWidth={early ? 1.6 : 1.0}
+                  opacity={early ? 1.0 : 0.7}
+                  clipPath="url(#pp6-clip)" />
+              );
+            })
+          )}
+          {/* Equilibrium */}
+          <circle cx={px(sys.x0[0])} cy={y0} r={5}
+            fill={K.green} stroke={K.bg} strokeWidth={1.5}
+            clipPath="url(#pp6-clip)" />
+          <text x={px(sys.x0[0]) + 7} y={y0 - 7} fill={K.green} fontSize={9}
+            clipPath="url(#pp6-clip)">
+            δ₀={f1(sys.x0[0] * 180 / Math.PI)}°
+          </text>
+          {/* Axis labels */}
+          <text x={ml + pw / 2} y={mt + ph + 30} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Rotor angle δ [rad]</text>
+          <text x={14} y={mt + ph / 2} textAnchor="middle" fill={K.muted} fontSize={10}
+            transform={`rotate(-90, 14, ${mt + ph / 2})`}>
+            Speed deviation Δω [rad/s]
+          </text>
+        </svg>
+        {/* Legend */}
+        <div style={{ display:"flex", gap:14, padding:"4px 12px", fontSize:10 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+            <div style={{ width:14, height:3, background:K.orange }} />
+            <span style={{ color:K.muted }}>
+              t &lt; {f2(kinkTime)} s (sub-transient active)
+            </span>
+          </div>
+          <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+            <div style={{ width:14, height:2, background:K.blue }} />
+            <span style={{ color:K.muted }}>t &gt; {f2(kinkTime)} s (settled flux)</span>
+          </div>
+        </div>
+      </div>
+      <div style={{ flex:1, padding:"14px 18px", overflowY:"auto",
+        display:"flex", flexDirection:"column", gap:10 }}>
+        <div style={{ color:K.white, fontWeight:700, fontSize:13,
+          borderBottom:`1px solid ${K.border}`, paddingBottom:6 }}>
+          Phase Plane (δ–Δω)
+        </div>
+        <div style={{ fontSize:11, color:K.muted, lineHeight:1.7 }}>
+          The 6th order trajectory (orange) shows a subtle kink during the
+          first ≈{f2(kinkTime)} s while sub-transient fluxes ψ₁d and ψ₂q
+          settle to their quasi-steady values. This is absent from the
+          2nd and 3rd order phase portraits.
+        </div>
+        {[
+          ["δ₀", f1(sys.x0[0] * 180 / Math.PI) + "°"],
+          ["E'q₀", f3(sys.x0[2])],
+          ["ψ₁d₀", f3(sys.x0[4])],
+          ["ψ₂q₀", f3(sys.x0[5])],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display:"flex", justifyContent:"space-between",
+            borderBottom:`1px solid ${K.border}22`, padding:"3px 0", fontSize:11 }}>
+            <span style={{ color:K.muted }}>{k}</span>
+            <span style={{ color:K.orange }}>{v}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER PANEL
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -962,11 +1339,14 @@ export default function Ch3() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        {activeTab === "time-domain6"    && <TimeDomain6    sys={sys} params={params} />}
-        {activeTab === "pole-map6"       && <PoleMap6       sys={sys} params={params} />}
-        {activeTab === "system6"         && <SystemPanel6   sys={sys} params={params} />}
-        {activeTab !== "time-domain6" && activeTab !== "pole-map6"
-          && activeTab !== "system6" && (
+        {activeTab === "phase-portrait6" && <PhasePortrait6  sys={sys} params={params} />}
+        {activeTab === "time-domain6"   && <TimeDomain6     sys={sys} params={params} />}
+        {activeTab === "pole-map6"      && <PoleMap6        sys={sys} params={params} />}
+        {activeTab === "bifurcation6"   && <BifurcationPanel6 sys={sys} params={params} />}
+        {activeTab === "system6"        && <SystemPanel6    sys={sys} params={params} />}
+        {activeTab === "theory6"        && <TheoryPanel6    sys={sys} params={params} />}
+        {!["phase-portrait6","time-domain6","pole-map6",
+           "bifurcation6","system6","theory6"].includes(activeTab) && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

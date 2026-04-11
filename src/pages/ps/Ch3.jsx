@@ -294,6 +294,167 @@ function classifyRoots(roots, params) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  ODE INTEGRATORS
+// ═══════════════════════════════════════════════════════════════════
+function rk4Step6(f, t, x, dt, ...args) {
+  const k1 = f(t,        x,                             ...args);
+  const k2 = f(t + dt/2, x.map((v,i) => v + k1[i]*dt/2), ...args);
+  const k3 = f(t + dt/2, x.map((v,i) => v + k2[i]*dt/2), ...args);
+  const k4 = f(t + dt,   x.map((v,i) => v + k3[i]*dt),   ...args);
+  return x.map((v,i) => v + (k1[i] + 2*k2[i] + 2*k3[i] + k4[i]) * dt / 6);
+}
+
+function simulateFault6(params, sys, clearTime = 0.1, tEnd = 6, dt = 5e-4) {
+  if (!sys) return [];
+  let x = [...sys.x0];
+  const pts = [];
+  const skip = 4; // subsample for performance
+  const steps = Math.round(tEnd / dt);
+  for (let s = 0; s < steps; s++) {
+    if (s % skip === 0) {
+      pts.push({
+        t: s * dt,
+        delta: x[0], domega: x[1], Eq_p: x[2],
+        Ed_p: x[3], psi1d: x[4], psi2q: x[5],
+      });
+    }
+    x = rk4Step6(ode6, s * dt, x, dt, params, clearTime);
+    if (Math.abs(x[0]) > 4 * Math.PI || Math.abs(x[1]) > 50) break;
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN (6-state, 3 subplots: δ, E'q/ψ1d, Δω)
+// ═══════════════════════════════════════════════════════════════════
+function svgPath6(traj, tf, yf) {
+  if (!traj.length) return "";
+  return traj.map((d, i) =>
+    `${i === 0 ? "M" : "L"}${tf(d.t).toFixed(1)},${yf(d).toFixed(1)}`
+  ).join(" ");
+}
+
+function TimeDomain6({ sys, params }) {
+  const [clearTime, setClearTime] = useState(0.1);
+  const traj = useMemo(
+    () => simulateFault6(params, sys, clearTime, 6, 5e-4),
+    [params, sys, clearTime]
+  );
+
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — adjust parameters
+    </div>
+  );
+
+  const W = 720;
+  const panels = [
+    { key:"delta",  label:"δ",   unit:"deg",   col:K.orange,
+      val: d => d.delta * 180 / Math.PI, eq: sys.x0[0] * 180 / Math.PI },
+    { key:"domega", label:"Δω",  unit:"rad/s", col:K.blue,
+      val: d => d.domega, eq: 0 },
+    { key:"Eq_p",   label:"E'q", unit:"p.u.",  col:K.teal,
+      val: d => d.Eq_p,   eq: sys.x0[2] },
+    { key:"Ed_p",   label:"E'd", unit:"p.u.",  col:K.purple,
+      val: d => d.Ed_p,   eq: sys.x0[3] },
+    { key:"psi1d",  label:"ψ₁d", unit:"p.u.",  col:K.amber,
+      val: d => d.psi1d,  eq: sys.x0[4] },
+    { key:"psi2q",  label:"ψ₂q", unit:"p.u.",  col:K.red,
+      val: d => d.psi2q,  eq: sys.x0[5] },
+  ];
+
+  const tEnd = traj.length ? traj[traj.length - 1].t : 6;
+  const ml = 56, mr = 20, pw = W - ml - mr;
+  const pH = 100, gapY = 6, nP = panels.length;
+  const H_svg = nP * pH + (nP - 1) * gapY + 50;
+
+  const panelBounds = panels.map(p => {
+    const vals = traj.map(p.val);
+    const lo = Math.min(...vals, p.eq - 0.02);
+    const hi = Math.max(...vals, p.eq + 0.02);
+    const pad = (hi - lo) * 0.1 || 0.01;
+    return { lo: lo - pad, hi: hi + pad };
+  });
+
+  const px = t => lin(t, 0, tEnd, ml, ml + pw);
+  const xClear = px(clearTime);
+  const tTicks = [0, 1, 2, 3, 4, 5, 6].filter(t => t <= tEnd + 0.5);
+
+  return (
+    <div style={{ display:"flex", flexDirection:"column", height:"100%",
+      overflow:"hidden", padding:10 }}>
+      {/* Control bar */}
+      <div style={{ display:"flex", gap:16, alignItems:"center",
+        padding:"5px 8px", background:K.surf, borderRadius:4,
+        border:`1px solid ${K.border}`, marginBottom:6, flexShrink:0 }}>
+        <span style={{ color:K.muted, fontSize:11 }}>Fault clear time</span>
+        <input type="range" min={0.02} max={0.5} step={0.01} value={clearTime}
+          onChange={e => setClearTime(+e.target.value)}
+          style={{ accentColor:K.red, cursor:"pointer", width:130 }} />
+        <span style={{ color:K.red, fontSize:12, minWidth:40 }}>{clearTime.toFixed(2)} s</span>
+        <span style={{ color:K.muted, fontSize:10 }}>3-phase fault t=0, cleared at tcl</span>
+      </div>
+
+      <div style={{ flex:1, overflowY:"auto" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}
+          style={{ display:"block" }}>
+          <defs>
+            <clipPath id="td6-clip">
+              <rect x={ml} y={0} width={pw} height={H_svg} />
+            </clipPath>
+          </defs>
+          {panels.map((panel, pi) => {
+            const yTop = pi * (pH + gapY);
+            const { lo, hi } = panelBounds[pi];
+            const py = v => lin(v, lo, hi, yTop + pH, yTop);
+            return (
+              <g key={panel.key}>
+                <rect x={ml} y={yTop} width={pw} height={pH} fill={K.grid} rx={2} />
+                {/* Equilibrium line */}
+                <line x1={ml} y1={py(panel.eq)} x2={ml+pw} y2={py(panel.eq)}
+                  stroke={K.muted} strokeWidth={0.6} strokeDasharray="4 3" />
+                {/* Fault clear marker */}
+                <line x1={xClear} y1={yTop} x2={xClear} y2={yTop + pH}
+                  stroke={K.red} strokeWidth={1} strokeDasharray="3 3" />
+                {/* Trajectory */}
+                <path d={svgPath6(traj, px, d => py(panel.val(d)))}
+                  fill="none" stroke={panel.col} strokeWidth={1.5}
+                  clipPath="url(#td6-clip)" />
+                {/* Y label */}
+                <text x={ml - 9} y={yTop + pH / 2} textAnchor="middle"
+                  fill={panel.col} fontSize={9}
+                  transform={`rotate(-90, ${ml-9}, ${yTop + pH/2})`}>
+                  {panel.label} [{panel.unit}]
+                </text>
+                {/* Min/max */}
+                <text x={ml-3} y={yTop + 9} textAnchor="end" fill={K.muted} fontSize={7.5}>
+                  {hi.toFixed(2)}
+                </text>
+                <text x={ml-3} y={yTop + pH} textAnchor="end" fill={K.muted} fontSize={7.5}>
+                  {lo.toFixed(2)}
+                </text>
+              </g>
+            );
+          })}
+          {/* Shared time axis */}
+          {tTicks.map(t => (
+            <g key={t}>
+              <line x1={px(t)} y1={H_svg - 40} x2={px(t)} y2={H_svg - 34}
+                stroke={K.muted} strokeWidth={0.8} />
+              <text x={px(t)} y={H_svg - 24} textAnchor="middle"
+                fill={K.muted} fontSize={9}>{t}</text>
+            </g>
+          ))}
+          <text x={ml + pw / 2} y={H_svg - 6} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Time [s]</text>
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  POLE MAP (6 eigenvalues colour-coded by mode)
 // ═══════════════════════════════════════════════════════════════════
 function PoleMap6({ sys, params }) {
@@ -620,8 +781,11 @@ export default function Ch3() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        {activeTab === "time-domain6"    && <TimeDomain6   sys={sys} params={params} />}
         {activeTab === "pole-map6"       && <PoleMap6      sys={sys} params={params} />}
-        {activeTab !== "pole-map6"       && <PlaceholderPanel tabId={activeTab} />}
+        {activeTab !== "time-domain6" && activeTab !== "pole-map6" && (
+          <PlaceholderPanel tabId={activeTab} />
+        )}
       </div>
     </>
   );

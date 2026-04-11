@@ -266,4 +266,117 @@ function BodePanel7({ sys, params }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN PANEL
+// ═══════════════════════════════════════════════════════════════════
+function TimeDomain7({ sys, params }) {
+  const [tEnd, setTEnd] = useState(25);
+  const forced = useMemo(()=>simulateForced7(params, sys, tEnd), [params.H,params.D,params.Xs,params.Pm,params.Af,params.Omega_f,tEnd]);
+  const free   = useMemo(()=>simulateFree7(params, sys, tEnd),   [params.H,params.D,params.Xs,params.Pm,tEnd]);
+  const W=700, H=150, ml=54, mr=20, mt=12, mb=28, pw=W-ml-mr, ph=H-mt-mb;
+  const tMax=tEnd;
+  const px = t => ml + lin(t,0,tMax,0,pw);
+
+  function SubPlot({ data1, data2, yKey, yLabel, col1, col2, label1, label2 }) {
+    const allY = [...data1,...data2].map(d=>d[yKey]).filter(isFinite);
+    const yMin=Math.min(...allY), yMax=Math.max(...allY);
+    const pad=(yMax-yMin)*0.15||0.05;
+    const py = v=>mt+lin(v,yMax+pad,yMin-pad,0,ph);
+    const eq0 = yKey==="delta"?sys.delta0*180/Math.PI:0;
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4,marginBottom:3}}>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.bg} opacity={0.5}/>
+        <line x1={ml} y1={py(eq0)} x2={ml+pw} y2={py(eq0)} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        <path d={svgPath(data1, d=>px(d.t), d=>py(yKey==="delta"?d[yKey]*180/Math.PI:d[yKey]))} fill="none" stroke={col1} strokeWidth={1.8}/>
+        <path d={svgPath(data2, d=>px(d.t), d=>py(yKey==="delta"?d[yKey]*180/Math.PI:d[yKey]))} fill="none" stroke={col2} strokeWidth={1.5} strokeDasharray="5,3"/>
+        {[0,yMin-pad,yMax+pad].map(v=><text key={v} x={ml-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{yKey==="delta"?f1(v*1):f2(v)}</text>)}
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={9} transform={`rotate(-90,12,${H/2})`}>{yLabel}</text>
+        <text x={ml+4} y={mt+10} fill={col1} fontSize={9}>{label1}</text>
+        <text x={ml+4} y={mt+21} fill={col2} fontSize={9}>{label2}</text>
+      </svg>
+    );
+  }
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:8,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>Forced vs Free Response</span>
+        <span style={{color:K.muted,fontSize:11}}>
+          Duration: <input type="range" min={5} max={60} step={5} value={tEnd}
+            onChange={e=>setTEnd(+e.target.value)}
+            style={{verticalAlign:"middle",accentColor:K.purple,width:80}}/> {tEnd}s
+        </span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.blue}}>Forced (Af={params.Af})</span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.muted}}>Free (Af=0)</span>
+      </div>
+      <SubPlot data1={forced} data2={free} yKey="delta" yLabel="δ [°]"
+        col1={K.blue} col2={K.muted} label1="Forced" label2="Free"/>
+      <SubPlot data1={forced} data2={free} yKey="domega" yLabel="Δω [rad/s]"
+        col1={K.orange} col2={K.muted} label1="Forced" label2="Free"/>
+      {/* Time axis */}
+      <svg viewBox={`0 0 ${W} 20`} style={{width:"100%",display:"block"}}>
+        {[0,5,10,15,20,25,30,40,50,60].filter(t=>t<=tEnd).map(t=>(
+          <text key={t} x={px(t)} y={14} textAnchor="middle" fill={K.muted} fontSize={9}>{t}</text>
+        ))}
+        <text x={W/2} y={18} textAnchor="middle" fill={K.muted} fontSize={9}>Time [s]</text>
+      </svg>
+      <div style={{marginTop:6,display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6}}>
+        {[
+          {label:"ωn (natural)", val:`${f2(sys.freq_Hz)} Hz`, col:K.amber},
+          {label:"Forcing Ωf",   val:`${f2(params.Omega_f)} Hz`, col:K.purple},
+          {label:"|Δω_ss| theory",val:`${f3(sys.peak_omega)} rad/s`,col:K.blue},
+        ].map(({label,val,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT PANEL
+// ═══════════════════════════════════════════════════════════════════
+function PhasePortrait7({ sys, params }) {
+  const forced = useMemo(()=>simulateForced7(params,sys,30),  [params.H,params.D,params.Xs,params.Pm,params.Af,params.Omega_f]);
+  const free   = useMemo(()=>simulateFree7(params,sys,30),    [params.H,params.D,params.Xs,params.Pm]);
+  const W=600, H=340, ml=56, mr=20, mt=20, mb=36;
+  const allDelta = [...forced,...free].map(d=>d.delta*180/Math.PI).filter(isFinite);
+  const allOmega = [...forced,...free].map(d=>d.domega).filter(isFinite);
+  const dMin=Math.min(...allDelta)-2, dMax=Math.max(...allDelta)+2;
+  const oMin=Math.min(...allOmega)-0.02, oMax=Math.max(...allOmega)+0.02;
+  const px = v=>ml+lin(v,dMin,dMax,0,W-ml-mr);
+  const py = v=>mt+lin(v,oMax,oMin,0,H-mt-mb);
+  const d0deg = sys.delta0*180/Math.PI;
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,display:"flex",gap:12,flexWrap:"wrap",alignItems:"center"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>Phase Portrait (δ–Δω plane)</span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.blue}}>Forced</span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.muted}}>Free decay</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={W-ml-mr} height={H-mt-mb} fill={K.bg} opacity={0.5}/>
+        {/* axes */}
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        <line x1={px(d0deg)} y1={mt} x2={px(d0deg)} y2={H-mb} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        {/* trajectories */}
+        <path d={svgPath(free,   d=>px(d.delta*180/Math.PI), d=>py(d.domega))} fill="none" stroke={K.muted} strokeWidth={1.5} strokeDasharray="5,3"/>
+        <path d={svgPath(forced, d=>px(d.delta*180/Math.PI), d=>py(d.domega))} fill="none" stroke={K.blue}  strokeWidth={1.8}/>
+        {/* equilibrium */}
+        <circle cx={px(d0deg)} cy={py(0)} r={5} fill={K.green} stroke={K.bg} strokeWidth={1.5}/>
+        <text x={px(d0deg)+7} y={py(0)-6} fill={K.green} fontSize={10}>δ₀={f1(d0deg)}°</text>
+        {/* axis labels */}
+        <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={10}>Rotor angle δ [°]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,12,${H/2})`}>Speed deviation Δω [rad/s]</text>
+        <text x={ml+6} y={mt+12} fill={K.blue} fontSize={9}>Forced — approaches orbit</text>
+        <text x={ml+6} y={mt+23} fill={K.muted} fontSize={9}>Free — decays to equilibrium</text>
+      </svg>
+    </div>
+  );
+}
+
 // === COMPONENTS APPENDED BELOW ===

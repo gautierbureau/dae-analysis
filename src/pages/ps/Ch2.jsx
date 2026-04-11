@@ -169,9 +169,187 @@ const f2 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(2) : "—";
 const f1 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(1) : "—";
 
 // ═══════════════════════════════════════════════════════════════════
+//  ODE INTEGRATOR & FAULT SIMULATION (3rd order)
+// ═══════════════════════════════════════════════════════════════════
+function rk4Step3(f, t, x, dt) {
+  const k1 = f(t, x);
+  const k2 = f(t + dt / 2, x.map((xi, i) => xi + k1[i] * dt / 2));
+  const k3 = f(t + dt / 2, x.map((xi, i) => xi + k2[i] * dt / 2));
+  const k4 = f(t + dt, x.map((xi, i) => xi + k3[i] * dt));
+  return x.map((xi, i) => xi + (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) * dt / 6);
+}
+
+// Simulate 3rd-order SMIB fault: 3-phase fault (Xt→∞) then cleared at clearTime
+// State: [δ, Δω, E'q]
+function simulateFault3(p, sys, clearTime = 0.1, tEnd = 8, dt = 0.01) {
+  if (!sys) return [];
+  const { H, D, Xdp, Xs, Efd, Td0p, Xd, V, Pm, f0 } = p;
+  const omega_s = 2 * Math.PI * f0;
+  const Xt_pre  = Xdp + Xs;
+
+  const ode = (t, x) => {
+    const [delta, domega, Eq] = x;
+    const Xt_eff = t < clearTime ? 1e8 : Xt_pre; // fault: open circuit
+    const Pe   = Eq * V / Xt_eff * Math.sin(delta);
+    const Id   = (Eq - V * Math.cos(delta)) / Xt_eff;
+    const dDelta = domega;
+    const dOmega = (omega_s / (2 * H)) * (Pm - Pe - D * domega / omega_s);
+    const dEq    = (Efd - Eq - (Xd - Xdp) * Id) / Td0p;
+    return [dDelta, dOmega, dEq];
+  };
+
+  let x = [sys.delta0, 0, sys.Eq0];
+  const pts = [];
+  const skip = 2;
+  for (let step = 0; step * dt <= tEnd; step++) {
+    if (step % skip === 0) pts.push({ t: step * dt, delta: x[0], domega: x[1], Eq: x[2] });
+    x = rk4Step3(ode, step * dt, x, dt);
+    if (Math.abs(x[0]) > 4 * Math.PI || Math.abs(x[1]) > 50) break;
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  SVG HELPERS
 // ═══════════════════════════════════════════════════════════════════
 const lin = (v, d0, d1, r0, r1) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+
+// ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN (3rd order — δ, Δω, E'q subplots)
+// ═══════════════════════════════════════════════════════════════════
+function svgPath3(data, xFn, yFn) {
+  if (!data.length) return "";
+  return data.map((d, i) => `${i === 0 ? "M" : "L"}${xFn(d).toFixed(1)},${yFn(d).toFixed(1)}`).join(" ");
+}
+
+function TimeDomain3({ sys, params }) {
+  const [clearTime, setClearTime] = useState(0.1);
+
+  const traj = useMemo(
+    () => simulateFault3(params, sys, clearTime, 8, 0.01),
+    [params, sys, clearTime]
+  );
+
+  if (!sys) {
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+        height:"100%", color:K.red, fontSize:13 }}>
+        No equilibrium — adjust Pm or Efd
+      </div>
+    );
+  }
+
+  const W = 720, H_top = 160, H_mid = 140, H_bot = 130, gap = 10;
+  const H_svg = H_top + gap + H_mid + gap + H_bot + 60;
+  const ml = 56, mr = 24, mt = 16, mb = 40;
+  const pw = W - ml - mr;
+
+  const tEnd   = traj.length ? traj[traj.length - 1].t : 8;
+  const dArr   = traj.map(d => d.delta * 180 / Math.PI);
+  const wArr   = traj.map(d => d.domega);
+  const eqArr  = traj.map(d => d.Eq);
+  const tArr   = traj.map(d => d.t);
+
+  const dMin = Math.min(...dArr, sys.delta0 * 180 / Math.PI - 5);
+  const dMax = Math.max(...dArr, sys.delta0 * 180 / Math.PI + 5);
+  const wMin = Math.min(...wArr, -0.5);
+  const wMax = Math.max(...wArr,  0.5);
+  const eMin = Math.min(...eqArr, sys.Eq0 - 0.1);
+  const eMax = Math.max(...eqArr, sys.Eq0 + 0.1);
+
+  const panel = (yTop, height, vMin, vMax) => ({
+    x:  t => lin(t, 0, tEnd, ml, ml + pw),
+    y:  v => lin(v, vMin, vMax, yTop + height, yTop),
+    yTop, height, vMin, vMax,
+  });
+
+  const pD  = panel(mt, H_top, dMin - 2, dMax + 2);
+  const pW  = panel(mt + H_top + gap, H_mid, wMin - 0.1, wMax + 0.1);
+  const pEq = panel(mt + H_top + gap + H_mid + gap, H_bot, eMin - 0.05, eMax + 0.05);
+
+  const tTicks = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(v => v <= tEnd + 0.5);
+  const xClear = lin(clearTime, 0, tEnd, ml, ml + pw);
+
+  const renderPanel = (p, color, label, unit, eqVal) => (
+    <>
+      <rect x={ml} y={p.yTop} width={pw} height={p.height}
+        fill={K.grid} rx={2} />
+      {/* Equilibrium dashed line */}
+      <line x1={ml} y1={p.y(eqVal)} x2={ml+pw} y2={p.y(eqVal)}
+        stroke={K.muted} strokeWidth={0.7} strokeDasharray="4 4" />
+      {/* Fault clear line */}
+      <line x1={xClear} y1={p.yTop} x2={xClear} y2={p.yTop + p.height}
+        stroke={K.red} strokeWidth={1.2} strokeDasharray="3 3" />
+      {/* Trajectory */}
+      <path d={svgPath3(traj, d => p.x(d.t), d => {
+        const v = label === "δ" ? d.delta * 180 / Math.PI
+                : label === "Δω" ? d.domega : d.Eq;
+        return p.y(v);
+      })}
+        fill="none" stroke={color} strokeWidth={1.5} clipPath="url(#td3-clip)" />
+      {/* Y-axis label */}
+      <text x={ml - 10} y={p.yTop + p.height / 2} textAnchor="middle"
+        fill={color} fontSize={9.5}
+        transform={`rotate(-90, ${ml - 10}, ${p.yTop + p.height / 2})`}>
+        {label} [{unit}]
+      </text>
+      {/* Y min/max */}
+      <text x={ml - 4} y={p.yTop + 10} textAnchor="end"
+        fill={K.muted} fontSize={8}>{p.vMax.toFixed(1)}</text>
+      <text x={ml - 4} y={p.yTop + p.height} textAnchor="end"
+        fill={K.muted} fontSize={8}>{p.vMin.toFixed(1)}</text>
+    </>
+  );
+
+  return (
+    <div style={{ display:"flex", flexDirection:"column", height:"100%",
+      overflow:"hidden", padding:12 }}>
+      {/* Control bar */}
+      <div style={{ display:"flex", gap:16, alignItems:"center",
+        padding:"6px 8px", background:K.surf, borderRadius:4,
+        border:`1px solid ${K.border}`, marginBottom:8, flexShrink:0 }}>
+        <span style={{ color:K.muted, fontSize:11 }}>Fault clear time</span>
+        <input type="range" min={0.02} max={0.5} step={0.01} value={clearTime}
+          onChange={e => setClearTime(+e.target.value)}
+          style={{ accentColor: K.red, cursor:"pointer", width:140 }} />
+        <span style={{ color:K.red, fontSize:12, minWidth:40 }}>{clearTime.toFixed(2)} s</span>
+        <span style={{ color:K.muted, fontSize:10 }}>
+          3-phase bolted fault at t=0, cleared at tcl
+        </span>
+      </div>
+
+      <div style={{ flex:1, overflowY:"auto" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}
+          style={{ display:"block" }}>
+          <defs>
+            <clipPath id="td3-clip">
+              <rect x={ml} y={mt} width={pw}
+                height={pEq.yTop + pEq.height - mt} />
+            </clipPath>
+          </defs>
+          {renderPanel(pD,  K.orange, "δ",  "deg",  sys.delta0 * 180 / Math.PI)}
+          {renderPanel(pW,  K.blue,   "Δω", "rad/s", 0)}
+          {renderPanel(pEq, K.teal,   "E'q","p.u.",  sys.Eq0)}
+          {/* Shared time axis */}
+          {tTicks.map(t => (
+            <g key={t}>
+              <line x1={lin(t, 0, tEnd, ml, ml+pw)}
+                y1={pEq.yTop + pEq.height}
+                x2={lin(t, 0, tEnd, ml, ml+pw)}
+                y2={pEq.yTop + pEq.height + 5}
+                stroke={K.muted} strokeWidth={0.8} />
+              <text x={lin(t, 0, tEnd, ml, ml+pw)}
+                y={pEq.yTop + pEq.height + 15}
+                textAnchor="middle" fill={K.muted} fontSize={9}>{t}</text>
+            </g>
+          ))}
+          <text x={ml + pw / 2} y={H_svg - 4} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Time [s]</text>
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 // ═══════════════════════════════════════════════════════════════════
 //  POLE MAP (3rd order — 3 eigenvalues)
@@ -515,8 +693,11 @@ export default function Ch2() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        {activeTab === "time-domain3"    && <TimeDomain3      sys={sys} params={params} />}
         {activeTab === "pole-map3"       && <PoleMap3         sys={sys} params={params} />}
-        {activeTab !== "pole-map3"       && <PlaceholderPanel tabId={activeTab} />}
+        {activeTab !== "time-domain3" && activeTab !== "pole-map3" && (
+          <PlaceholderPanel tabId={activeTab} />
+        )}
       </div>
     </>
   );

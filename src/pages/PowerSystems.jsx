@@ -882,6 +882,26 @@ function TimeDomainPlot({ sys, params }) {
 //  THEORY PANEL
 // ═══════════════════════════════════════════════════════════════════
 function TheoryPanel({ sys, params }) {
+  const { H, D, Xs, E_prime, V, f0 } = params;
+  const omega_s_val = 2 * Math.PI * f0;
+  // Fast eigenvalue for RK4 stability limit
+  const fastLam = sys
+    ? (sys.lambda_im > 0
+        ? sys.omega_n
+        : sys.sigma + Math.sqrt(Math.max(0, sys.sigma * sys.sigma - sys.omega_n * sys.omega_n)))
+    : 1;
+  const slowLam = sys
+    ? (sys.lambda_im > 0
+        ? sys.sigma
+        : Math.abs(-sys.sigma + Math.sqrt(Math.max(0, sys.sigma * sys.sigma - sys.omega_n * sys.omega_n))))
+    : 1;
+  const h_max_rk4 = 2.785 / (fastLam || 1);
+  const stiffRatio = slowLam > 1e-12 ? fastLam / slowLam : Infinity;
+  // BDF1 Jacobian at current δ₀ with h = 0.01 s
+  const h_d = 0.01;
+  const j11 = 1 / h_d, j12 = -1, j13 = 0;
+  const j21 = 0, j22 = 1 / h_d + D / (2 * H), j23 = omega_s_val / (2 * H);
+  const j31 = sys ? -(E_prime * V / Xs) * Math.cos(sys.delta0) : 0, j32 = 0, j33 = 1;
   const eqRows = [
     ["States",           "δ (rotor angle),  Δω (speed deviation)"],
     ["Swing eq.",        "dδ/dt  = Δω"],
@@ -964,6 +984,111 @@ function TheoryPanel({ sys, params }) {
             ))}
           </div>
         )}
+      </div>
+
+      {/* ── DAE vs ODE Formulation (full-width) ── */}
+      <div style={{ gridColumn:"1/-1" }}>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:14, marginTop:8 }}>
+          DAE vs ODE Formulation  <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>
+            (Appendix A — didactic BDF1-Newton)
+          </span>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+
+          {/* Left: why keep Pe explicit */}
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+            padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:10, letterSpacing:"0.14em",
+              textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+              ODE form (substituted) vs DAE form (explicit Pe)
+            </div>
+            {[
+              ["ODE — 2 states",  "x = [δ, Δω]ᵀ"],
+              ["",                "Pe substituted: Pe = (E′V/Xs)·sin(δ)"],
+              ["",                "Works only when Xs is constant"],
+              ["DAE — 3 states",  "x = [δ, Δω, Pe]ᵀ"],
+              ["Differential",    "dδ/dt = Δω"],
+              ["Differential",    "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
+              ["Algebraic",       "0 = Pe − (E′V/Xs)·sin(δ)"],
+              ["Mass matrix",     "M_dae = diag(1, 1, 0)"],
+              ["",                "zeros mark algebraic rows"],
+              ["Why DAE?",        "3rd+ order: E′q is a state → Xs_eff varies →"],
+              ["",                "Pe = (E′q·V/X′d)·sin(δ) cannot be pre-substituted"],
+            ].map(([lbl, txt], i) => (
+              <div key={i} style={{ display:"grid", gridTemplateColumns:"110px 1fr",
+                padding:"5px 0",
+                borderBottom: i < 10 ? `1px solid ${K.border}` : "none",
+                background: i % 2 === 0 ? "transparent" : `${K.surf}88` }}>
+                <span style={{ color:K.muted, fontSize:9, letterSpacing:"0.07em",
+                  textTransform: lbl ? "uppercase" : "none", paddingTop:2 }}>{lbl}</span>
+                <span style={{ color: lbl === "DAE — 3 states" ? K.green
+                  : lbl === "ODE — 2 states" ? K.blue
+                  : lbl === "Algebraic" ? K.red
+                  : lbl === "Mass matrix" ? K.amber
+                  : K.teal, fontSize:10.5, fontFamily:"monospace",
+                  whiteSpace:"pre-wrap" }}>{txt}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Right: BDF1 equations + Jacobian + stability */}
+          <div>
+            <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+              padding:"14px 16px", marginBottom:12 }}>
+              <div style={{ color:K.purple, fontSize:10, letterSpacing:"0.14em",
+                textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+                BDF1 at step n→n+1: solve F(xₙ₊₁)=0
+              </div>
+              {[
+                ["F₁", "= (δ − δₙ)/h − Δω = 0"],
+                ["F₂", "= (Δω−Δωₙ)/h − (ωs/2H)·(Pm−Pe−D·Δω/ωs) = 0"],
+                ["F₃", "= Pe − (E′V/Xs)·sin(δ) = 0"],
+              ].map(([lbl, eq]) => (
+                <div key={lbl} style={{ display:"flex", gap:10, padding:"5px 0",
+                  borderBottom:`1px solid ${K.border}` }}>
+                  <span style={{ color:K.purple, fontWeight:700, fontFamily:"monospace",
+                    fontSize:12, width:22 }}>{lbl}</span>
+                  <span style={{ color:K.teal, fontFamily:"monospace", fontSize:10.5 }}>{eq}</span>
+                </div>
+              ))}
+              <div style={{ marginTop:10, color:K.muted, fontSize:9.5, lineHeight:1.7 }}>
+                Jacobian J = ∂F/∂x at current δ₀  (h = {h_d} s shown):
+              </div>
+              <div style={{ background:K.bg, borderRadius:5, padding:"8px 10px",
+                fontFamily:"monospace", fontSize:10, color:K.text, marginTop:4, lineHeight:1.9 }}>
+                J = [ {f3(j11)},  {f3(j12)},  {f3(j13)} ]<br/>
+                    [ {f3(j21)},  {f3(j22)},   {f3(j23)} ]<br/>
+                    [ {f3(j31)},  {f3(j32)},   {f3(j33)} ]
+              </div>
+            </div>
+
+            <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+              padding:"14px 16px" }}>
+              <div style={{ color:K.green, fontSize:10, letterSpacing:"0.14em",
+                textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+                A-stability vs RK4 step-size limit
+              </div>
+              {[
+                { lbl:"λ_fast (current)", val: isFinite(fastLam) ? `${f2(fastLam)} rad/s` : "—", col:K.red    },
+                { lbl:"λ_slow (current)", val: isFinite(slowLam) ? `${f2(slowLam)} rad/s` : "—", col:K.blue   },
+                { lbl:"Stiffness ratio",  val: isFinite(stiffRatio) ? f1(stiffRatio) : "—",       col:K.amber  },
+                { lbl:"h_max RK4",        val: `${f3(h_max_rk4)} s  (= 2.785/|λ_fast|)`,         col:K.orange },
+                { lbl:"BDF1 h limit",     val: "none  (A-stable for all h > 0)",                  col:K.green  },
+              ].map(({ lbl, val, col }) => (
+                <div key={lbl} style={{ display:"flex", justifyContent:"space-between",
+                  padding:"4px 0", borderBottom:`1px solid ${K.border}`, fontSize:10.5 }}>
+                  <span style={{ color:K.muted }}>{lbl}</span>
+                  <span style={{ color: col, fontFamily:"monospace" }}>{val}</span>
+                </div>
+              ))}
+              <div style={{ marginTop:8, fontSize:9.5, color:K.muted, lineHeight:1.7 }}>
+                BDF1 = implicit Euler (1st order, A-stable). Use for teaching only;
+                production solvers use scipy <span style={{ color:K.teal }}>'Radau'</span> or{" "}
+                <span style={{ color:K.teal }}>'BDF'</span> (variable-order).
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -45,12 +45,15 @@ describe('PowerSystems', () => {
     expect(screen.getByText('Electromechanical Mode')).toBeInTheDocument()
   })
 
-  it('switches to Theory tab and shows equation table', async () => {
+  it('switches to Theory tab and shows equation table plus DAE section', async () => {
     const user = userEvent.setup()
     render(<PowerSystems />)
     await user.click(screen.getByRole('button', { name: /Theory/i }))
     expect(screen.getByText('Model Equations')).toBeInTheDocument()
     expect(screen.getByText('Parameter Influence on Mode')).toBeInTheDocument()
+    expect(screen.getByText(/DAE vs ODE Formulation/i)).toBeInTheDocument()
+    expect(screen.getByText(/BDF1 at step/i)).toBeInTheDocument()
+    expect(screen.getByText(/A-stability vs RK4/i)).toBeInTheDocument()
   })
 
   it('switches to Time Domain tab and shows fault clear control', async () => {

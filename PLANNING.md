@@ -111,9 +111,11 @@ and h = 1.2·h_max (RK4 diverges, BDF1 remains bounded).
           4. Stability demo: BDF1 stable vs RK4 diverging at h > h_max
 
 #### React
-- [ ] Theory tab of Chapter 1 — add a "DAE vs ODE formulation" subsection
-      explaining why Pe is kept explicit in the DAE form and what the
-      mass matrix looks like
+- [x] Theory tab of Chapter 1 — "DAE vs ODE Formulation" subsection added:
+      - ODE vs DAE comparison table (2-state substituted vs 3-state explicit)
+      - Mass matrix M_dae = diag(1,1,0) explanation
+      - BDF1 F₁, F₂, F₃ equations with live Jacobian (h=0.01 s, current δ₀)
+      - A-stability card: λ_fast, λ_slow, stiffness ratio, h_max_RK4 (all live)
 
 ---
 

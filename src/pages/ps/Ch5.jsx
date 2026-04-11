@@ -331,6 +331,188 @@ function frequencyResponse5(sys, p) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  POLE MAP  (4 eigenvalues; Ka root-locus overlay)
+// ═══════════════════════════════════════════════════════════════════
+function PoleMap5({ sys, params }) {
+  const W=680, H=420, ml=60, mr=24, mt=20, mb=44;
+  const pw=W-ml-mr, ph=H-mt-mb;
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium — adjust parameters.</div>;
+
+  const {roots, stable} = sys;
+
+  // Ka root locus (sweep Ka 1…200)
+  const locus = useMemo(()=>{
+    const pts=[]; const kaArr=[1,5,10,20,30,50,75,100,130,160,200];
+    kaArr.forEach(Ka=>{
+      const p2={...params,Ka};
+      const eq=equilibriumAvr(p2); if(!eq) return;
+      const A2=numJacobian4(eq.x0,p2,eq.Vref);
+      const rs=polyRoots4(charPoly4(A2));
+      rs.forEach(r=>pts.push({re:r.re,im:r.im,Ka,stable:rs.every(r2=>r2.re<0)}));
+    });
+    return pts;
+  },[params.H,params.D,params.Td0p,params.Te,params.Pm]);
+
+  // Axis bounds from roots + locus
+  const allRe = [...roots.map(r=>r.re), ...locus.map(p=>p.re), -0.5];
+  const allIm = [...roots.map(r=>Math.abs(r.im)), ...locus.map(p=>Math.abs(p.im)), 1];
+  const reMin = Math.min(...allRe, -1.5), reMax = Math.max(...allRe.map(v=>v+0.2), 0.3);
+  const imMax = Math.max(...allIm) * 1.2 + 0.5;
+  const px = v => ml + lin(v, reMin, reMax, 0, pw);
+  const py = v => mt + lin(v, imMax, -imMax, 0, ph);
+
+  const modeColors = [K.blue, K.blue, K.orange, K.teal];
+  const modeLabels = ["EM mode","EM mode*","Field mode","Exciter mode"];
+
+  return (
+    <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+      <svg width={W} height={H} style={{background:K.grid,borderRadius:6,flexShrink:0}}>
+        {/* axes */}
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        <line x1={px(0)} y1={mt} x2={px(0)} y2={H-mb} stroke={K.border} strokeWidth={1}/>
+        {/* RHP shading */}
+        {px(0)<W-mr && <rect x={px(0)} y={mt} width={Math.max(0,W-mr-px(0))} height={ph} fill="rgba(240,96,110,0.05)"/>}
+        {/* locus dots */}
+        {locus.map((p,i)=>(
+          <circle key={i} cx={px(p.re)} cy={py(p.im)} r={2.5}
+            fill={p.stable ? K.muted : K.red} opacity={0.5}/>
+        ))}
+        {/* current eigenvalues */}
+        {roots.map((r,i)=>(
+          <g key={i}>
+            <line x1={px(r.re)-7} y1={py(r.im)} x2={px(r.re)+7} y2={py(r.im)} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+            <line x1={px(r.re)} y1={py(r.im)-7} x2={px(r.re)} y2={py(r.im)+7} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+            {r.im!==0 && (
+              <>
+                <line x1={px(r.re)-7} y1={py(-r.im)} x2={px(r.re)+7} y2={py(-r.im)} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+                <line x1={px(r.re)} y1={py(-r.im)-7} x2={px(r.re)} y2={py(-r.im)+7} stroke={modeColors[i]||K.purple} strokeWidth={2.5}/>
+              </>
+            )}
+            <text x={px(r.re)+9} y={py(r.im)+4} fill={modeColors[i]||K.purple} fontSize={10}>
+              {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+            </text>
+          </g>
+        ))}
+        {/* axis labels */}
+        <text x={W/2} y={H-6} textAnchor="middle" fill={K.muted} fontSize={11}>Real part σ [rad/s]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={11} transform={`rotate(-90,12,${H/2})`}>Imag ω [rad/s]</text>
+        <text x={W-mr} y={mt-6} textAnchor="end" fill={K.muted} fontSize={10}>Ka sweep →</text>
+      </svg>
+      {/* info panel */}
+      <div style={{flex:1,minWidth:200,display:"flex",flexDirection:"column",gap:10}}>
+        <div style={{background:K.card,borderRadius:6,padding:14,border:`1px solid ${stable?K.green:K.red}`}}>
+          <div style={{color:stable?K.green:K.red,fontWeight:700,fontSize:13}}>
+            {stable?"STABLE":"UNSTABLE — HOPF RISK"}
+          </div>
+          <div style={{color:K.muted,fontSize:11,marginTop:4}}>
+            Ka = {params.Ka}  Te = {params.Te} s
+          </div>
+        </div>
+        {roots.map((r,i)=>(
+          <div key={i} style={{background:K.surf,borderRadius:6,padding:10,borderLeft:`3px solid ${modeColors[i]||K.purple}`}}>
+            <div style={{color:modeColors[i]||K.purple,fontSize:11,fontWeight:600}}>{modeLabels[i]||`Mode ${i+1}`}</div>
+            <div style={{color:K.text,fontSize:12,marginTop:4}}>
+              λ = {f3(r.re)}{r.im!==0?` ± j${f3(Math.abs(r.im))}`:""}
+            </div>
+            {r.im!==0 ? (
+              <div style={{color:K.muted,fontSize:11}}>
+                ωn={f3(Math.hypot(r.re,r.im))} rad/s  ζ={f3(-r.re/Math.hypot(r.re,r.im))}
+              </div>
+            ) : (
+              <div style={{color:K.muted,fontSize:11}}>τ = {f2(-1/r.re)} s</div>
+            )}
+          </div>
+        ))}
+        <div style={{background:K.surf,borderRadius:6,padding:10,fontSize:11,color:K.muted}}>
+          Gray dots: Ka root locus (1→200).<br/>
+          Red dots: unstable region. Current Ka marked with ×.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION  (ζ and σ_EM vs Ka)
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel5({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const W=680, H=200, ml=56, mr=20, mt=16, mb=36;
+  const pw=W-ml-mr, ph=H-mt-mb;
+
+  const sweep = useMemo(()=>{
+    const pts=[];
+    for (let Ka=1; Ka<=200; Ka+=2) {
+      const p2={...params,Ka};
+      const eq=equilibriumAvr(p2); if(!eq) continue;
+      const A2=numJacobian4(eq.x0,p2,eq.Vref);
+      const rs=polyRoots4(charPoly4(A2));
+      rs.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+      const em=rs.find(r=>Math.abs(r.im)>0.1);
+      if(!em) continue;
+      const wn=Math.hypot(em.re,em.im);
+      pts.push({Ka, sigma:em.re, zeta:wn>0?-em.re/wn:1, wn});
+    }
+    return pts;
+  },[params.H,params.D,params.Td0p,params.Te,params.Pm,params.Xd,params.Xdp]);
+
+  if (!sweep.length) return <div style={{color:K.muted,padding:32}}>Insufficient data for sweep.</div>;
+
+  const sigMin=Math.min(...sweep.map(p=>p.sigma))-0.05;
+  const sigMax=Math.max(...sweep.map(p=>p.sigma),0.05)+0.05;
+  const zetaMin=Math.min(...sweep.map(p=>p.zeta),-0.05)-0.02;
+  const zetaMax=Math.max(...sweep.map(p=>p.zeta),0.2)+0.02;
+
+  const mk = (d0,d1,r0,r1) => v => ml + lin(v,d0,d1,0,pw);
+  const kaX = v => ml + lin(v,1,200,0,pw);
+
+  // Two panels: sigma vs Ka, zeta vs Ka
+  const pyS = v => mt + lin(v,sigMax,sigMin,0,ph);
+  const pyZ = v => mt + lin(v,zetaMax,zetaMin,0,ph);
+  const hopfKa = sweep.find(p=>p.sigma>=0)?.Ka;
+
+  const sigPath  = svgPath(sweep, p=>kaX(p.Ka), p=>pyS(p.sigma));
+  const zetaPath = svgPath(sweep, p=>kaX(p.Ka), p=>pyZ(p.zeta));
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:16}}>
+      <div style={{background:K.card,borderRadius:6,padding:12,fontSize:12,color:K.text}}>
+        <strong style={{color:K.orange}}>Eigenvalue Loci — AVR Gain Sweep</strong>
+        {hopfKa && <span style={{marginLeft:16,color:K.red}}>⚠ Hopf bifurcation near Ka ≈ {hopfKa}</span>}
+      </div>
+      {/* σ vs Ka */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginLeft:ml,marginBottom:4}}>Real part σ of EM mode vs Ka</div>
+        <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+          <line x1={ml} y1={pyS(0)} x2={W-mr} y2={pyS(0)} stroke={K.green} strokeWidth={1} strokeDasharray="4,3" opacity={0.6}/>
+          <path d={sigPath} fill="none" stroke={K.blue} strokeWidth={2}/>
+          {hopfKa && <line x1={kaX(hopfKa)} y1={mt} x2={kaX(hopfKa)} y2={H-mb} stroke={K.red} strokeWidth={1.5} strokeDasharray="5,4"/>}
+          {/* current Ka marker */}
+          {(() => { const p2=sweep.find(p=>Math.abs(p.Ka-params.Ka)===Math.min(...sweep.map(p=>Math.abs(p.Ka-params.Ka)))); return p2 ? <circle cx={kaX(p2.Ka)} cy={pyS(p2.sigma)} r={5} fill={K.orange}/> : null; })()}
+          <text x={ml} y={mt-4} fill={K.muted} fontSize={10}>σ</text>
+          <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={10}>Ka</text>
+          {[sigMin,0,sigMax].map((v,i)=><text key={i} x={ml-4} y={pyS(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(v)}</text>)}
+        </svg>
+      </div>
+      {/* ζ vs Ka */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginLeft:ml,marginBottom:4}}>Damping ratio ζ of EM mode vs Ka</div>
+        <svg width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+          <line x1={ml} y1={pyZ(0)} x2={W-mr} y2={pyZ(0)} stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.7}/>
+          <line x1={ml} y1={pyZ(0.05)} x2={W-mr} y2={pyZ(0.05)} stroke={K.green} strokeWidth={1} strokeDasharray="3,3" opacity={0.5}/>
+          <path d={zetaPath} fill="none" stroke={K.amber} strokeWidth={2}/>
+          {hopfKa && <line x1={kaX(hopfKa)} y1={mt} x2={kaX(hopfKa)} y2={H-mb} stroke={K.red} strokeWidth={1.5} strokeDasharray="5,4"/>}
+          {(() => { const p2=sweep.find(p=>Math.abs(p.Ka-params.Ka)===Math.min(...sweep.map(p=>Math.abs(p.Ka-params.Ka)))); return p2 ? <circle cx={kaX(p2.Ka)} cy={pyZ(p2.zeta)} r={5} fill={K.orange}/> : null; })()}
+          <text x={ml} y={mt-4} fill={K.muted} fontSize={10}>ζ</text>
+          <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={10}>Ka</text>
+          {[zetaMin,0,0.05,zetaMax].map((v,i)=><text key={i} x={ml-4} y={pyZ(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(v)}</text>)}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT — panels will be added in subsequent steps
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch5() {

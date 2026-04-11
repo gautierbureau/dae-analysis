@@ -696,7 +696,7 @@ Af = forcing amplitude
 ### Tasks
 
 #### Python
-- [ ] `ps_forced_oscillations.py` — add sinusoidal forcing to SMIB
+- [x] `ps_forced_oscillations.py` — add sinusoidal forcing to SMIB
       (2nd and 6th order), frequency sweep, amplitude spectrum,
       resonance identification, forced vs free response comparison
 
@@ -738,7 +738,7 @@ States: [δ1, Δω1, δ2, Δω2] — 4th order
 ### Tasks
 
 #### Python
-- [ ] `ps_two_machine.py` — 4th order two-machine model,
+- [x] `ps_two_machine.py` — 4th order two-machine model,
       linearisation, eigenvalue identification of local vs inter-area
       modes, participation factors, PSS placement effectiveness,
       time-domain inter-area oscillation
@@ -810,8 +810,8 @@ python_scripts/
   ps_governor.py              Phase 4  [x]
   ps_exciter_avr.py           Phase 5  [x]
   ps_pss.py                   Phase 6  [x]
-  ps_forced_oscillations.py   Phase 7  [ ]
-  ps_two_machine.py           Phase 8  [ ]
+  ps_forced_oscillations.py   Phase 7  [x]
+  ps_two_machine.py           Phase 8  [x]
 
 src/pages/
   PowerSystems.jsx             Phase 1 shell [x] · Phases 2–8 [x]

@@ -780,6 +780,200 @@ function PoleMap3({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  SYSTEM TAB — 3×3 A matrix, B/C vectors, PBH tests
+// ═══════════════════════════════════════════════════════════════════
+// Matrix multiply (2D arrays)
+function matMul(A, B) {
+  const n = A.length, m = B[0].length, p = B.length;
+  return Array.from({ length: n }, (_, i) =>
+    Array.from({ length: m }, (_, j) =>
+      Array.from({ length: p }, (_, k) => A[i][k] * B[k][j]).reduce((a, b) => a + b, 0)
+    )
+  );
+}
+// Matrix determinant (3×3)
+function det3(M) {
+  return M[0][0]*(M[1][1]*M[2][2]-M[1][2]*M[2][1])
+        -M[0][1]*(M[1][0]*M[2][2]-M[1][2]*M[2][0])
+        +M[0][2]*(M[1][0]*M[2][1]-M[1][1]*M[2][0]);
+}
+
+function SystemPanel3({ sys, params }) {
+  if (!sys) {
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+        height:"100%", color:K.red, fontSize:13 }}>
+        No equilibrium — adjust Pm or Efd
+      </div>
+    );
+  }
+
+  const { a21, a22, a23, a31, a33, roots } = sys;
+  const { Td0p, Xdp, Xs } = params;
+  const Xt = Xdp + Xs;
+
+  // A matrix (3×3), B vector (input: Efd), C vector (output: ΔVt ≈ E'q·cos... approx)
+  // B = dF/dEfd = [0, 0, 1/Td0p]^T
+  // C = dΔVt/dx ≈ [0, 0, 1] (simplified: ΔVt ≈ ΔE'q for lossless)
+  const A = [[0, 1, 0], [a21, a22, a23], [a31, 0, a33]];
+  const B = [[0], [0], [1 / Td0p]];
+  const C = [[0, 0, 1]]; // output: E'q (proxy for terminal voltage)
+
+  // Controllability matrix Wc = [B, AB, A²B]
+  const AB  = matMul(A, B);
+  const A2B = matMul(A, AB);
+  const Wc  = [[B[0][0], AB[0][0], A2B[0][0]],
+               [B[1][0], AB[1][0], A2B[1][0]],
+               [B[2][0], AB[2][0], A2B[2][0]]];
+  const rankWc = Math.abs(det3(Wc)) > 1e-6 ? 3 : "< 3 (uncontrollable)";
+
+  // Observability matrix Wo = [C; CA; CA²]
+  const CA  = matMul(C, A);
+  const CA2 = matMul(C, matMul(A, A));
+  const Wo  = [[C[0][0],  C[0][1],  C[0][2]],
+               [CA[0][0], CA[0][1], CA[0][2]],
+               [CA2[0][0],CA2[0][1],CA2[0][2]]];
+  const rankWo = Math.abs(det3(Wo)) > 1e-6 ? 3 : "< 3 (unobservable)";
+
+  const fmt = v => (Math.abs(v) < 0.0001 ? "0" : v.toFixed(4));
+  const rows = ["δ", "Δω", "E'q"];
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"16px 24px",
+      display:"flex", flexDirection:"column", gap:20 }}>
+
+      <div style={{ color:K.white, fontWeight:700, fontSize:14,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:8 }}>
+        Modal Analysis (3rd Order)
+      </div>
+
+      {/* Eigenvalues table */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>Eigenvalues</div>
+        <table style={{ borderCollapse:"collapse", fontSize:11, width:"100%" }}>
+          <thead>
+            <tr style={{ borderBottom:`1px solid ${K.border}` }}>
+              {["Mode","λ (re)","λ (im)","Type","Stable"].map(h => (
+                <th key={h} style={{ padding:"4px 8px", color:K.muted,
+                  fontWeight:600, textAlign:"left" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {roots.map((r, i) => {
+              const isEM = r.im !== 0;
+              const stable = r.re < 0;
+              return (
+                <tr key={i} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                  <td style={{ padding:"4px 8px", color: isEM ? K.blue : K.teal }}>
+                    {isEM ? (i === 1 ? "EM (λ₁)" : "EM (λ₂)") : "Electrical (λ₃)"}
+                  </td>
+                  <td style={{ padding:"4px 8px", color:K.white,
+                    fontFamily:"monospace" }}>{f3(r.re)}</td>
+                  <td style={{ padding:"4px 8px", color:K.white,
+                    fontFamily:"monospace" }}>{r.im !== 0 ? `${f3(r.im)}j` : "0"}</td>
+                  <td style={{ padding:"4px 8px", color:K.muted }}>
+                    {isEM ? "Complex" : "Real"}
+                  </td>
+                  <td style={{ padding:"4px 8px",
+                    color: stable ? K.green : K.red }}>
+                    {stable ? "✓" : "✗"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* A matrix */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>A Matrix (Jacobian)</div>
+        <div style={{ display:"grid", gridTemplateColumns:"auto repeat(3,1fr)",
+          gap:2, fontSize:10.5 }}>
+          <div style={{ color:K.muted, padding:"3px 6px" }}></div>
+          {rows.map(h => (
+            <div key={h} style={{ color:K.muted, padding:"3px 6px",
+              textAlign:"center", fontStyle:"italic" }}>{h}</div>
+          ))}
+          {A.map((row, i) => [
+            <div key={`rl${i}`} style={{ color:K.muted, padding:"3px 6px",
+              fontStyle:"italic" }}>{rows[i]}'</div>,
+            ...row.map((v, j) => (
+              <div key={`rv${i}${j}`} style={{
+                background: K.card, border:`1px solid ${K.border}`,
+                borderRadius:3, padding:"3px 8px", textAlign:"center",
+                color: v !== 0 ? K.text : K.border, fontFamily:"monospace",
+              }}>{fmt(v)}</div>
+            )),
+          ])}
+        </div>
+      </div>
+
+      {/* B and C vectors */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+        <div>
+          <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+            textTransform:"uppercase", marginBottom:6 }}>B (input: Efd)</div>
+          {B.map(([v], i) => (
+            <div key={i} style={{ background:K.card, border:`1px solid ${K.border}`,
+              borderRadius:3, padding:"3px 10px", marginBottom:2,
+              color:K.purple, fontFamily:"monospace", fontSize:11 }}>
+              {rows[i]}: {fmt(v)}
+            </div>
+          ))}
+        </div>
+        <div>
+          <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+            textTransform:"uppercase", marginBottom:6 }}>C (output: E'q≈ΔVt)</div>
+          {C[0].map((v, i) => (
+            <div key={i} style={{ background:K.card, border:`1px solid ${K.border}`,
+              borderRadius:3, padding:"3px 10px", marginBottom:2,
+              color:K.teal, fontFamily:"monospace", fontSize:11 }}>
+              {rows[i]}: {fmt(v)}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Controllability / Observability */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>Controllability / Observability</div>
+        {[
+          ["rank(Wc) — Controllability", rankWc, K.purple],
+          ["rank(Wo) — Observability",   rankWo, K.teal],
+        ].map(([label, val, col]) => (
+          <div key={label} style={{ display:"flex", justifyContent:"space-between",
+            borderBottom:`1px solid ${K.border}22`, padding:"5px 4px", fontSize:11 }}>
+            <span style={{ color:K.muted }}>{label}</span>
+            <span style={{ color:col, fontWeight:700 }}>{val}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Physical interpretation */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:6, padding:"10px 14px" }}>
+        <div style={{ color:K.white, fontSize:11, fontWeight:700,
+          marginBottom:6 }}>Physical Interpretation</div>
+        <div style={{ fontSize:10.5, color:K.muted, lineHeight:1.7 }}>
+          The electrical mode λ₃ ≈ −(1+(Xd−X'd)/Xt)/T'd0 is the flux-decay
+          time constant. When T'd0 is large (slow AVR open-circuit), this pole
+          is very close to the origin — the E'q dynamics are quasi-static
+          relative to the electromechanical oscillation.<br/><br/>
+          The coupling terms a₂₃ and a₃₁ link the flux and angle states.
+          PSS design typically targets the EM mode damping via the B vector
+          (Efd input), using residue-based lead compensation at the EM frequency.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER TAB PANELS
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -901,11 +1095,12 @@ export default function Ch2() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        {activeTab === "phase-portrait3" && <PhasePortrait3    sys={sys} params={params} />}
-        {activeTab === "time-domain3"    && <TimeDomain3      sys={sys} params={params} />}
-        {activeTab === "pole-map3"       && <PoleMap3         sys={sys} params={params} />}
+        {activeTab === "phase-portrait3" && <PhasePortrait3  sys={sys} params={params} />}
+        {activeTab === "time-domain3"    && <TimeDomain3     sys={sys} params={params} />}
+        {activeTab === "pole-map3"       && <PoleMap3        sys={sys} params={params} />}
+        {activeTab === "system3"         && <SystemPanel3    sys={sys} params={params} />}
         {activeTab !== "phase-portrait3" && activeTab !== "time-domain3"
-          && activeTab !== "pole-map3" && (
+          && activeTab !== "pole-map3" && activeTab !== "system3" && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

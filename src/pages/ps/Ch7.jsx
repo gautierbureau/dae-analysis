@@ -523,4 +523,152 @@ function BifurcationPanel7({ sys, params }) {
   );
 }
 
-// === COMPONENTS APPENDED BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  SYSTEM PANEL  — A matrix, Gramians, H₂ norm
+// ═══════════════════════════════════════════════════════════════════
+function SystemPanel7({ sys, params }) {
+  const { wn2, a, c, sigma, Q, H2norm, Wc11, Wc22, Wo11, Wo22 } = sys;
+  const A = [[0, 1], [-wn2, -a]];
+  const hsk1 = Math.sqrt(Wc11 * Wo11); // Hankel singular value 1
+  const hsk2 = Math.sqrt(Wc22 * Wo22); // Hankel singular value 2
+  const Cell = ({ val, col }) => (
+    <td style={{ padding:"3px 10px", color:col||K.text, textAlign:"center",
+      border:`1px solid ${K.border}`, fontFamily:"monospace", fontSize:12 }}>{val}</td>
+  );
+
+  return (
+    <div style={{padding:12, display:"grid", gridTemplateColumns:"1fr 1fr", gap:12}}>
+      {/* Left: A matrix + eigenvalues */}
+      <div>
+        <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>
+          Linearised A Matrix (2×2 classical SMIB)
+        </div>
+        <table style={{borderCollapse:"collapse",marginBottom:12,fontSize:11}}>
+          <tbody>
+            {A.map((row,i)=>(
+              <tr key={i}>
+                {row.map((v,j)=><Cell key={j} val={f3(v)} col={v!==0?K.blue:K.muted}/>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:10}}>
+          {[
+            {label:"ωn²  (=Ks/M)",  val:f3(wn2)+" rad²/s²", col:K.amber},
+            {label:"a  (=D/2H)",     val:f3(a)+" s⁻¹",       col:K.green},
+            {label:"ωn",             val:f2(sys.omega_n)+" rad/s", col:K.blue},
+            {label:"fn",             val:f2(sys.freq_Hz)+" Hz", col:K.blue},
+            {label:"ζ (damping)",    val:f3(sys.zeta),           col:sys.zeta>0.05?K.green:K.orange},
+            {label:"Q-factor",       val:f2(Q),                 col:K.purple},
+          ].map(({label,val,col})=>(
+            <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"4px 8px"}}>
+              <div style={{color:K.muted,fontSize:10}}>{label}</div>
+              <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 10px"}}>
+          <div style={{color:K.muted,fontSize:10}}>Eigenvalues λ = −σ ± jω_d</div>
+          <div style={{color:K.red,fontSize:12,fontWeight:600,fontFamily:"monospace"}}>
+            λ = {f3(-sigma)} ± j{f3(sys.omega_d)}
+          </div>
+        </div>
+      </div>
+      {/* Right: Gramians + H2 */}
+      <div>
+        <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>
+          Gramian Analysis (input=ΔPm, output=Δω)
+        </div>
+        <div style={{marginBottom:8,fontSize:11,color:K.muted}}>
+          Controllability Gramian W<sub>c</sub> (A·Wc+Wc·Aᵀ+BBᵀ=0):
+        </div>
+        <table style={{borderCollapse:"collapse",marginBottom:10,fontSize:11}}>
+          <tbody>
+            <tr><Cell val={f3(Wc11)} col={K.blue}/><Cell val="0" col={K.muted}/></tr>
+            <tr><Cell val="0" col={K.muted}/><Cell val={f3(Wc22)} col={K.blue}/></tr>
+          </tbody>
+        </table>
+        <div style={{marginBottom:8,fontSize:11,color:K.muted}}>
+          Observability Gramian W<sub>o</sub> (Aᵀ·Wo+Wo·A+CᵀC=0):
+        </div>
+        <table style={{borderCollapse:"collapse",marginBottom:10,fontSize:11}}>
+          <tbody>
+            <tr><Cell val={f3(Wo11)} col={K.teal}/><Cell val="0" col={K.muted}/></tr>
+            <tr><Cell val="0" col={K.muted}/><Cell val={f3(Wo22)} col={K.teal}/></tr>
+          </tbody>
+        </table>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+          {[
+            {label:"H₂ norm ‖H_ω/Pm‖₂", val:f2(H2norm)+" rad/s/p.u.", col:K.amber},
+            {label:"H∞ norm ‖H_δ/Pm‖∞", val:f3(sys.Hinf_delta)+" rad/p.u.", col:K.red},
+            {label:"Hankel σ₁ (angle)",   val:f3(hsk1),  col:K.purple},
+            {label:"Hankel σ₂ (speed)",   val:f3(hsk2),  col:K.purple},
+          ].map(({label,val,col})=>(
+            <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"4px 8px"}}>
+              <div style={{color:K.muted,fontSize:10}}>{label}</div>
+              <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 10px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+          Wc₂₂ = H₂² = c²/(4σ). The speed-deviation state is the dominant
+          controllable/observable mode (Hankel σ₂ ≫ σ₁).
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  THEORY PANEL
+// ═══════════════════════════════════════════════════════════════════
+function TheoryPanel7({ sys }) {
+  const rows = [
+    { label:"Swing equation (forced)", eq:"dΔω/dt = (ωs/2H)·(Pm + Af·sin(Ωf·t) − Pe − D·Δω/ωs)", col:K.blue },
+    { label:"Synchronising power",     eq:"Pe ≈ Pe₀ + Ks·Δδ,   Ks = Pmax·cos(δ₀)", col:K.amber },
+    { label:"Linearised system",       eq:"s²+as+ωn²=0,  a=D/2H,  ωn²=Ks·ωs/2H", col:K.green },
+    { label:"Transfer function",       eq:"H_ω(s) = (ωs/2H)·s / (s²+as+ωn²)", col:K.teal },
+    { label:"Steady-state amplitude",  eq:"|Δω_ss| = Af·(ωs/2H)·Ωf / √((ωn²−Ωf²)²+(aΩf)²)", col:K.purple },
+    { label:"Resonance peak",          eq:"At Ωf=ωn: |Δω_ss|_max = Af·(ωs/2H)/a = Af·Q/ωn", col:K.red },
+    { label:"Q-factor",                eq:"Q = ωn/a = ωn·2H/D  (sharpness of resonance)", col:K.orange },
+    { label:"H₂ norm",                 eq:"‖H_ω‖₂ = (ωs/2H)/√(D/H) = ωs/(2√(H·D))", col:K.amber },
+  ];
+  const insights = [
+    { title:"Q-factor interpretation", text:"Q = ωn·2H/D. High H (large inertia) or low D (low damping) sharpens the resonance. Q ≫ 1 means a narrow, tall resonance peak — the system is very sensitive to forcing near ωn.", col:K.purple },
+    { title:"Waterbed principle", text:"Reducing damping D at one frequency does not reduce the H₂ norm uniformly — it reshapes the curve, amplifying near ωn while reducing off-resonance response. Total energy (H₂²) is set by H and D only.", col:K.teal },
+    { title:"Forced vs Free", text:"Free (autonomous) response: decays as e^{−σt}·cos(ωd·t). Forced response: oscillates indefinitely at Ωf. At resonance Ωf=ωn, the amplitude is limited only by damping (Q times the DC amplitude).", col:K.blue },
+    { title:"Power system context", text:"Sub-synchronous resonance (SSR) occurs when a series-capacitor compensated line creates an electrical resonance that couples to the mechanical ωn. The Q-factor determines how destructive the resonance can be.", col:K.orange },
+  ];
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:10,color:K.text,fontSize:12,fontWeight:600}}>
+        Forced Oscillation Theory — Formulas and Insights
+      </div>
+      <div style={{marginBottom:10,display:"grid",gridTemplateColumns:"1fr 1fr",gap:4}}>
+        {rows.map(({label,eq,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:11,fontFamily:"monospace"}}>{eq}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {insights.map(({title,text,col})=>(
+          <div key={title} style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 10px"}}>
+            <div style={{color:col,fontSize:11,fontWeight:600,marginBottom:3}}>{title}</div>
+            <div style={{color:K.muted,fontSize:10,lineHeight:1.5}}>{text}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{marginTop:8,background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:10,color:K.muted,lineHeight:1.6}}>
+        <strong style={{color:K.text}}>Bode Sensitivity Integral (Waterbed):</strong> For a stable open-loop
+        system, ∫₀^∞ ln|S(jω)| dω = π·∑ Re(p_i) where p_i are right-half-plane poles.
+        For our stable SMIB there are no RHP poles, so the integral is zero:
+        reducing sensitivity at one frequency range must increase it elsewhere.
+      </div>
+    </div>
+  );
+}
+
+// === CH7 MAIN EXPORT BELOW ===

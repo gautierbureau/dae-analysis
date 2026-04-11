@@ -181,4 +181,89 @@ function nyquistCurve7(sys, nPts=400) {
   return pts;
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//  BODE PANEL
+// ═══════════════════════════════════════════════════════════════════
+function BodePanel7({ sys, params }) {
+  const sweep = useMemo(() => freqSweep7(sys), [sys.wn2, sys.a, sys.c]);
+  const W=700, Hm=160, Hp=130, ml=58, mr=24, mt=14, mb=26;
+  const pw=W-ml-mr;
+  const f_min=0.02, f_max=12;
+  const logX = f => ml + lin(Math.log10(f), Math.log10(f_min), Math.log10(f_max), 0, pw);
+  // magnitude panel (dB)
+  const dBmin=Math.min(...sweep.map(p=>p.mag_dB))-5;
+  const dBmax=Math.max(...sweep.map(p=>p.mag_dB))+5;
+  const pyM = v => mt + lin(v, dBmax, dBmin, 0, Hm-mt-mb);
+  // phase panel
+  const pyP = v => mt + lin(v, 100, -100, 0, Hp-mt-mb);
+
+  const magPath   = svgPath(sweep, p=>logX(p.f_Hz), p=>pyM(p.mag_dB));
+  const phasePath = svgPath(sweep, p=>logX(p.f_Hz), p=>pyP(p.phase_deg));
+  const fn   = sys.freq_Hz;
+  const bw3db = sys.omega_n * sys.a / (2*Math.PI); // ≈ fn/Q
+  const freqTicks = [0.05,0.1,0.2,0.5,1,2,5,10];
+  const Omega_f_Hz = params.Omega_f;
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,display:"flex",gap:16,alignItems:"center",flexWrap:"wrap"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>
+          Frequency Response: H<sub>ω</sub>(jΩ) = Δω / ΔP<sub>m</sub>
+        </span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.amber}}>
+          Resonance: {f2(fn)} Hz
+        </span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.purple}}>
+          Q-factor: {f2(sys.Q)}
+        </span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.teal}}>
+          H₂ norm: {f2(sys.H2norm)} rad/s/p.u.
+        </span>
+      </div>
+      {/* Magnitude */}
+      <svg viewBox={`0 0 ${W} ${Hm}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4,marginBottom:2}}>
+        <rect x={ml} y={mt} width={pw} height={Hm-mt-mb} fill={K.bg} opacity={0.5}/>
+        {[-20,-10,0,10,20].map(db=><line key={db} x1={ml} y1={pyM(db)} x2={ml+pw} y2={pyM(db)} stroke={K.border} strokeWidth={1}/>)}
+        {[-20,-10,0,10,20].map(db=><text key={db} x={ml-4} y={pyM(db)+4} textAnchor="end" fill={K.muted} fontSize={9}>{db}</text>)}
+        <path d={magPath} fill="none" stroke={K.blue} strokeWidth={2}/>
+        {/* resonance marker */}
+        <line x1={logX(fn)} y1={mt} x2={logX(fn)} y2={Hm-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>
+        {/* current Ωf */}
+        {isFinite(logX(Omega_f_Hz))&&<line x1={logX(Omega_f_Hz)} y1={mt} x2={logX(Omega_f_Hz)} y2={Hm-mb} stroke={K.purple} strokeWidth={1.5} strokeDasharray="3,3"/>}
+        {freqTicks.map(f=><line key={f} x1={logX(f)} y1={Hm-mb} x2={logX(f)} y2={Hm-mb+4} stroke={K.muted} strokeWidth={1}/>)}
+        {freqTicks.map(f=><text key={f} x={logX(f)} y={Hm-5} textAnchor="middle" fill={K.muted} fontSize={9}>{f}</text>)}
+        <text x={12} y={Hm/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,12,${Hm/2})`}>|H_ω| dB</text>
+        <text x={logX(fn)+4} y={mt+12} fill={K.amber} fontSize={9}>ωn</text>
+        <text x={logX(Omega_f_Hz)+4} y={mt+22} fill={K.purple} fontSize={9}>Ωf</text>
+      </svg>
+      {/* Phase */}
+      <svg viewBox={`0 0 ${W} ${Hp}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={pw} height={Hp-mt-mb} fill={K.bg} opacity={0.5}/>
+        {[90,45,0,-45,-90].map(ph=><line key={ph} x1={ml} y1={pyP(ph)} x2={ml+pw} y2={pyP(ph)} stroke={K.border} strokeWidth={1}/>)}
+        {[90,45,0,-45,-90].map(ph=><text key={ph} x={ml-4} y={pyP(ph)+4} textAnchor="end" fill={K.muted} fontSize={9}>{ph}°</text>)}
+        <path d={phasePath} fill="none" stroke={K.teal} strokeWidth={2}/>
+        <line x1={logX(fn)} y1={mt} x2={logX(fn)} y2={Hp-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>
+        {isFinite(logX(Omega_f_Hz))&&<line x1={logX(Omega_f_Hz)} y1={mt} x2={logX(Omega_f_Hz)} y2={Hp-mb} stroke={K.purple} strokeWidth={1.5} strokeDasharray="3,3"/>}
+        {freqTicks.map(f=><line key={f} x1={logX(f)} y1={Hp-mb} x2={logX(f)} y2={Hp-mb+4} stroke={K.muted} strokeWidth={1}/>)}
+        {freqTicks.map(f=><text key={f} x={logX(f)} y={Hp-5} textAnchor="middle" fill={K.muted} fontSize={9}>{f}</text>)}
+        <text x={12} y={Hp/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,12,${Hp/2})`}>Phase [°]</text>
+        <text x={W/2} y={Hp-3} textAnchor="middle" fill={K.muted} fontSize={9}>Frequency [Hz]</text>
+      </svg>
+      {/* Info row */}
+      <div style={{marginTop:8,display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+        {[
+          {label:"Peak |Δω/Pm|", val:`${f2(sys.c/sys.a)} rad/s/p.u.`, col:K.blue},
+          {label:"3 dB bandwidth", val:`${f2(bw3db)} Hz`, col:K.green},
+          {label:"Forcing amp |Δω_ss|", val:`${f3(sys.peak_omega)} rad/s`, col:K.purple},
+        ].map(({label,val,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 10px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:13,fontWeight:600}}>{val}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // === COMPONENTS APPENDED BELOW ===

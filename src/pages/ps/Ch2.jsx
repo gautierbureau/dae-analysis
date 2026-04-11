@@ -974,6 +974,151 @@ function SystemPanel3({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  THEORY TAB — model equations, 2nd vs 3rd comparison, residue
+// ═══════════════════════════════════════════════════════════════════
+function TheoryPanel3({ sys, params }) {
+  const { H, D, Xd, Xdp, Td0p, Xs, V, Pm, f0 } = params;
+  const Xt = Xdp + Xs;
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"16px 24px",
+      display:"flex", flexDirection:"column", gap:20 }}>
+
+      <div style={{ color:K.white, fontWeight:700, fontSize:14,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:8 }}>
+        Model Equations — 3rd Order Flux-Decay
+      </div>
+
+      {/* State equations table */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>State Equations</div>
+        <table style={{ borderCollapse:"collapse", fontSize:11, width:"100%" }}>
+          <tbody>
+            {[
+              ["dδ/dt",   "= Δω",                                  K.orange],
+              ["dΔω/dt",  "= (ωs/2H)·(Pm − Pe − D·Δω/ωs)",       K.blue  ],
+              ["dE'q/dt", "= (Efd − E'q − (Xd−X'd)·Id) / T'd0",  K.teal  ],
+              ["Pe",      "= (E'q·V / Xt)·sin(δ)",                K.green ],
+              ["Id",      "= (E'q − V·cos δ) / Xt",               K.muted ],
+            ].map(([lhs, rhs, col]) => (
+              <tr key={lhs} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                <td style={{ padding:"5px 10px", color:col,
+                  fontFamily:"monospace", fontWeight:700, whiteSpace:"nowrap" }}>{lhs}</td>
+                <td style={{ padding:"5px 10px", color:K.text,
+                  fontFamily:"monospace" }}>{rhs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Parameter definitions */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>Parameters (current values)</div>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:6 }}>
+          {[
+            ["Xt = X'd+Xs",  f3(Xt)          ],
+            ["Xd−X'd",       f3(Xd - Xdp)    ],
+            ["T'd0",         f3(Td0p) + " s" ],
+            ["ωs",           f3(2*Math.PI*f0) + " rad/s"],
+            ["M = 2H/ωs",    f3(2*H/(2*Math.PI*f0))],
+            ["E'q₀",         sys ? f3(sys.Eq0) : "—"],
+          ].map(([k, v]) => (
+            <div key={k} style={{ background:K.card, border:`1px solid ${K.border}`,
+              borderRadius:4, padding:"5px 8px" }}>
+              <div style={{ color:K.muted, fontSize:8.5,
+                textTransform:"uppercase", letterSpacing:"0.1em" }}>{k}</div>
+              <div style={{ color:K.white, fontSize:12,
+                fontFamily:"monospace" }}>{v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 2nd vs 3rd order comparison */}
+      <div>
+        <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:8 }}>
+          2nd Order vs 3rd Order
+        </div>
+        <table style={{ borderCollapse:"collapse", fontSize:10.5, width:"100%" }}>
+          <thead>
+            <tr style={{ borderBottom:`1px solid ${K.border}` }}>
+              {["Property", "Classical (Ch.1)", "Flux-Decay (Ch.2)"].map(h => (
+                <th key={h} style={{ padding:"5px 8px", color:K.muted,
+                  fontWeight:600, textAlign:"left" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["States",      "δ, Δω",         "δ, Δω, E'q"         ],
+              ["E'q",         "constant",       "dynamic (T'd0 decay)" ],
+              ["Pmax",        "E'V/Xs (fixed)", "E'q·V/Xt (varies)"  ],
+              ["Eigenvalues", "1 complex pair", "1 pair + 1 real"    ],
+              ["AVR effect",  "not modelled",   "via Efd input"      ],
+              ["Valid for",   "t < 0.1–0.5 s",  "t < 5–10 s"        ],
+            ].map(([prop, v2, v3]) => (
+              <tr key={prop} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                <td style={{ padding:"4px 8px", color:K.muted }}>{prop}</td>
+                <td style={{ padding:"4px 8px", color:K.text,
+                  fontFamily:"monospace" }}>{v2}</td>
+                <td style={{ padding:"4px 8px", color:K.teal,
+                  fontFamily:"monospace" }}>{v3}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Residue method for PSS tuning */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:6, padding:"12px 16px" }}>
+        <div style={{ color:K.white, fontSize:11, fontWeight:700,
+          marginBottom:8 }}>Residue Method for PSS Tuning</div>
+        <div style={{ fontSize:10.5, color:K.muted, lineHeight:1.75 }}>
+          The transfer function from Efd to ΔP is:<br/>
+          <code style={{ color:K.orange }}>H_ΔP/Efd(s) = C·(sI−A)⁻¹·B</code><br/><br/>
+          At the EM eigenvalue λ₁ = σ±jωd, the residue R₁ determines the
+          phase compensation needed for PSS design:<br/>
+          <code style={{ color:K.blue }}>φ_lead = 180° − ∠R₁</code><br/><br/>
+          The PSS gain k_PSS is set to achieve target damping
+          ratio ζ_target (typically 0.05–0.1 for inter-area modes,
+          0.1–0.2 for local modes), by moving λ₁ horizontally left
+          in the s-plane.
+        </div>
+      </div>
+
+      {/* Linearised A matrix values */}
+      {sys && (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:6, padding:"12px 16px" }}>
+          <div style={{ color:K.white, fontSize:11, fontWeight:700,
+            marginBottom:8 }}>Linearised A matrix entries (live)</div>
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:4 }}>
+            {[
+              ["a₂₁ = −(ωs/2H)·E'q·V/Xt·cos δ₀", f3(sys.a21)],
+              ["a₂₂ = −D/2H",                      f3(sys.a22)],
+              ["a₂₃ = (ωs/2H)·V/Xt·sin δ₀",       f3(sys.a23)],
+              ["a₃₁ = −(Xd−X'd)/T'd0·V/Xt·sin δ₀", f3(sys.a31)],
+              ["a₃₃ = −(1+(Xd−X'd)/Xt)/T'd0",      f3(sys.a33)],
+            ].map(([k, v]) => (
+              <div key={k} style={{ fontSize:9.5, padding:"3px 6px" }}>
+                <span style={{ color:K.muted }}>{k}</span>
+                {" = "}
+                <span style={{ color:K.white, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER TAB PANELS
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -1099,8 +1244,10 @@ export default function Ch2() {
         {activeTab === "time-domain3"    && <TimeDomain3     sys={sys} params={params} />}
         {activeTab === "pole-map3"       && <PoleMap3        sys={sys} params={params} />}
         {activeTab === "system3"         && <SystemPanel3    sys={sys} params={params} />}
+        {activeTab === "theory3"         && <TheoryPanel3    sys={sys} params={params} />}
         {activeTab !== "phase-portrait3" && activeTab !== "time-domain3"
-          && activeTab !== "pole-map3" && activeTab !== "system3" && (
+          && activeTab !== "pole-map3" && activeTab !== "system3"
+          && activeTab !== "theory3" && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

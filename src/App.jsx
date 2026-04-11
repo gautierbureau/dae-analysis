@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import LinearSystem   from './pages/LinearSystem.jsx'
 import NonlinearSystem from './pages/NonlinearSystem.jsx'
+import PowerSystems    from './pages/PowerSystems.jsx'
 
 // ── palette (shared with sub-pages) ─────────────────────────────
 const K = {
@@ -12,10 +13,11 @@ const K = {
 }
 
 const PAGES = [
-  { id: 'home',      label: null },
-  { id: 'reference', label: 'Static Reference' },
-  { id: 'linear',    label: 'Linear DAE' },
-  { id: 'nonlinear', label: 'Nonlinear DAE' },
+  { id: 'home',         label: null },
+  { id: 'reference',    label: 'Static Reference' },
+  { id: 'linear',       label: 'Linear DAE' },
+  { id: 'nonlinear',    label: 'Nonlinear DAE' },
+  { id: 'powersystems', label: 'Power Systems' },
 ]
 
 // ── Static reference page — renders the HTML in an iframe ────────
@@ -90,6 +92,20 @@ function HomePage({ navigate }) {
         { label: 'Sliders', val: '7 (incl. μ)' },
       ],
       accent: K.teal,
+    },
+    {
+      id: 'powersystems',
+      glyph: 'φ',
+      glyphCol: K.orange,
+      title: 'Power Systems Tutorial',
+      subtitle: 'SMIB Classical Model · Ch. 1',
+      desc: 'Interactive SMIB classical (2nd order) model: power-angle curve, electromechanical mode pole map, fault-clearing time-domain simulation, and parameter influence theory.',
+      stats: [
+        { label: 'Order', val: '2nd' },
+        { label: 'Tabs',  val: '4'   },
+        { label: 'Sliders', val: '5' },
+      ],
+      accent: K.orange,
     },
   ]
 
@@ -256,9 +272,10 @@ function HomePage({ navigate }) {
 // ── Top navigation bar (shown when not on home) ───────────────────
 function NavBar({ page, navigate }) {
   const labels = {
-    reference: '§ Static Reference',
-    linear:    'Σ Linear DAE',
-    nonlinear: '◐ Nonlinear DAE',
+    reference:    '§ Static Reference',
+    linear:       'Σ Linear DAE',
+    nonlinear:    '◐ Nonlinear DAE',
+    powersystems: 'φ Power Systems',
   }
 
   return (
@@ -279,9 +296,9 @@ function NavBar({ page, navigate }) {
       </button>
 
       {/* Page tabs */}
-      {['reference','linear','nonlinear'].map(id => {
+      {['reference','linear','nonlinear','powersystems'].map(id => {
         const on = page === id
-        const accents = { reference: K.amber, linear: K.blue, nonlinear: K.teal }
+        const accents = { reference: K.amber, linear: K.blue, nonlinear: K.teal, powersystems: K.orange }
         const col = accents[id]
         return (
           <button key={id} onClick={() => navigate(id)} style={{
@@ -320,10 +337,11 @@ export default function App() {
       {page !== 'home' && <NavBar page={page} navigate={setPage} />}
 
       <div style={{ flex: 1, overflow: 'hidden' }}>
-        {page === 'home'      && <HomePage    navigate={setPage} />}
-        {page === 'reference' && <ReferencePage />}
-        {page === 'linear'    && <LinearSystem />}
-        {page === 'nonlinear' && <NonlinearSystem />}
+        {page === 'home'         && <HomePage    navigate={setPage} />}
+        {page === 'reference'    && <ReferencePage />}
+        {page === 'linear'       && <LinearSystem />}
+        {page === 'nonlinear'    && <NonlinearSystem />}
+        {page === 'powersystems' && <PowerSystems />}
       </div>
     </div>
   )

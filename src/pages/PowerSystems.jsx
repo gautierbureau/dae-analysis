@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import Ch2 from './ps/Ch2.jsx';
 import Ch3 from './ps/Ch3.jsx';
 import Ch4 from './ps/Ch4.jsx';
+import Ch5 from './ps/Ch5.jsx';
 
 // ═══════════════════════════════════════════════════════════════════
 //  PALETTE
@@ -1141,6 +1142,7 @@ export default function PowerSystems() {
           { id: 'ch2', label: 'Ch.2 — 3rd Order Flux Decay' },
           { id: 'ch3', label: 'Ch.3 — 6th Order Salient Pole' },
           { id: 'ch4', label: 'Ch.4 — TGOV1 Governor' },
+          { id: 'ch5', label: 'Ch.5 — SEXS Exciter/AVR' },
         ].map(({ id, label }) => (
           <button key={id} onClick={() => setChapter(id)} style={{
             background: chapter === id ? K.surf : 'transparent',
@@ -1256,6 +1258,7 @@ export default function PowerSystems() {
       {chapter === 'ch2' && <Ch2 />}
       {chapter === 'ch3' && <Ch3 />}
       {chapter === 'ch4' && <Ch4 />}
+      {chapter === 'ch5' && <Ch5 />}
     </div>
   );
 }

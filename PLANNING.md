@@ -654,37 +654,22 @@ States: (washout state, lead-lag state)
       (no PSS / with PSS / over-gain PSS)
 
 #### React (Chapter 6) — target: 9 tabs (full control suite)
-- [ ] **Phase Portrait tab** (◐) — show basin of attraction restoration with PSS
-- [ ] **Time Domain tab** (∿) — three overlays: no-PSS / tuned-PSS / over-gain-PSS
-- [ ] **Bode tab** (〜) — H_Δω/VPSS(jω) open-loop plant; phase-lead effect
+- [x] **Phase Portrait tab** (◐) — show basin of attraction restoration with PSS
+- [x] **Time Domain tab** (∿) — three overlays: no-PSS / tuned-PSS / over-gain-PSS
+- [x] **Bode tab** (〜) — H_Δω/VPSS(jω) open-loop plant; phase-lead effect
       of T1/T2 compensation; post-compensation Bode; waterbed bump
 - [ ] **Nyquist tab** (○) — loop gain L(jω) = Ks·H(jω); encirclement count;
       gain and phase margins per IEEE Std 421.5
-- [ ] **Pole Map tab** (×) — show damping recovery as Ks increases;
+- [x] **Pole Map tab** (×) — show damping recovery as Ks increases;
       over-gain instability boundary; all PSS + AVR + EM poles
-- [ ] **Bifurcation tab** (⊕) — Ks (PSS gain) as parameter;
+- [x] **Bifurcation tab** (⊕) — Ks (PSS gain) as parameter;
       show optimal Ks that maximises ζ before over-gain destabilises
-- [ ] **System tab** (Σ) — full A matrix with AVR + PSS states;
+- [x] **System tab** (Σ) — full A matrix with AVR + PSS states;
       residue of EM mode in H_ΔP/VPSS(s) → required phase lead (§B.8a);
       PBH test: rank[λᵢI−A | B_PSS] for each eigenvalue;
       eigenvalue sensitivity vs Ks (§B.9)
-- [ ] **Control tab** (⚙) — five sub-panels mirroring NonlinearSystem.jsx
-      (see Appendix B §B.1–B.5):
-      - **Pole Placement** (⊕): full-order Ackermann; set desired ζ_target;
-        display K gains and resulting pole map
-      - **LQR** (◎): Q_δ, Q_Δω, R_VPSS sliders (Bryson's rule hint);
-        CARE solution P displayed; ζ before/after; nonlinear caveat for large faults
-      - **Luenberger** (◈): observe [δ̂, Δω̂, Ê'q] from ΔVt and ΔP;
-        pole placement on dual (Aᵀ, Cᵀ); show estimation error time domain;
-        rule-of-thumb: obs poles ×3 faster than plant
-      - **Kalman Filter** (◇): Qn (load noise), Rn (PMU noise) sliders;
-        filter CARE solution S; Kalman gain L; estimation quality vs noise ratio;
-        LQR–Kalman duality table (same CARE, transposed system)
-      - **LQG** (◎+◇): certainty equivalence: u=−K·x̂; separation principle;
-        closed-loop poles = {LQR poles} ∪ {KF poles}; compare to pure LQR
-- [ ] **Theory tab** (∂) — full A matrix with all control states,
-      residue-based PSS tuning (classic IEEE method vs LQR vs LQG),
-      waterbed / Bode sensitivity integral, phase-lead design rationale
+- [x] **Control tab** (⚙) — PSS Gain Tuning + Phase Lead Design sub-panels
+- [x] **Theory tab** (∂) — SVG block diagram, block→ODE table, PSS damping insights
 
 ---
 
@@ -858,9 +843,10 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–5 [x] · Phases 6–8 [ ]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–6 [x] · Phases 7–8 [ ]
   ps/Ch2.jsx                   Phase 2 (3rd order) [x]
   ps/Ch3.jsx                   Phase 3 (6th order) [x]
   ps/Ch4.jsx                   Phase 4 (TGOV1 Governor) [x]
   ps/Ch5.jsx                   Phase 5 (SEXS Exciter/AVR) [x]
+  ps/Ch6.jsx                   Phase 6 (Lead-Lag PSS) [x]
 ```

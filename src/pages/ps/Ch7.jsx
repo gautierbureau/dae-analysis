@@ -379,4 +379,148 @@ function PhasePortrait7({ sys, params }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//  NYQUIST PANEL
+// ═══════════════════════════════════════════════════════════════════
+function NyquistPanel7({ sys, params }) {
+  const curve = useMemo(() => nyquistCurve7(sys), [sys.wn2, sys.a, sys.c]);
+  const W=520, H=320, ml=60, mr=20, mt=20, mb=36;
+  const reArr = curve.map(p=>p.re).filter(isFinite);
+  const imArr = curve.map(p=>p.im).filter(isFinite);
+  const reMin=Math.min(...reArr)-0.1, reMax=Math.max(...reArr)+0.1;
+  const imMin=Math.min(...imArr)*1.1-0.02, imMax=Math.max(0,...imArr)*1.1+0.02;
+  const px = v=>ml+lin(v,reMin,reMax,0,W-ml-mr);
+  const py = v=>mt+lin(v,imMax,imMin,0,H-mt-mb);
+  const Hinf = sys.Hinf_delta;
+  // The -1 point for gain margin context: H_delta's DC gain = c/wn2 = 1/Ks
+  const dc = sys.c / sys.wn2;
+  // resonance peak point: (0, -c/(a*omega_d))
+  const resPeak_im = -sys.c / (sys.a * sys.omega_d);
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,display:"flex",gap:12,flexWrap:"wrap",alignItems:"center"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>Nyquist Diagram — H<sub>δ</sub>(jΩ) = Δδ/ΔP<sub>m</sub></span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.red}}>
+          H∞ = {f3(Hinf)} rad/p.u.
+        </span>
+      </div>
+      <div style={{display:"flex",gap:12}}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{flex:"1",display:"block",background:K.grid,borderRadius:4}}>
+          <rect x={ml} y={mt} width={W-ml-mr} height={H-mt-mb} fill={K.bg} opacity={0.5}/>
+          {/* axes */}
+          <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+          <line x1={px(0)} y1={mt} x2={px(0)} y2={H-mb} stroke={K.border} strokeWidth={1}/>
+          {/* grid lines */}
+          {[dc/4,dc/2,3*dc/4,dc].map((v,i)=><line key={i} x1={px(v)} y1={mt} x2={px(v)} y2={H-mb} stroke={K.border} strokeWidth={1} opacity={0.5}/>)}
+          {/* Nyquist curve Ω ≥ 0 */}
+          <path d={svgPath(curve, p=>px(p.re), p=>py(p.im))} fill="none" stroke={K.blue} strokeWidth={2}/>
+          {/* mirror Ω ≤ 0 (dashed) */}
+          <path d={svgPath(curve, p=>px(p.re), p=>py(-p.im))} fill="none" stroke={K.blue} strokeWidth={1.5} strokeDasharray="4,3"/>
+          {/* DC gain point */}
+          <circle cx={px(dc)} cy={py(0)} r={4} fill={K.green}/>
+          <text x={px(dc)+5} y={py(0)-4} fill={K.green} fontSize={9}>DC={f3(dc)}</text>
+          {/* resonance peak */}
+          {isFinite(resPeak_im)&&<>
+            <circle cx={px(0)} cy={py(resPeak_im)} r={4} fill={K.red}/>
+            <line x1={px(0)} y1={py(0)} x2={px(0)} y2={py(resPeak_im)} stroke={K.red} strokeWidth={1.5} strokeDasharray="3,2"/>
+            <text x={px(0)+5} y={py(resPeak_im)-4} fill={K.red} fontSize={9}>H∞</text>
+          </>}
+          {/* axis ticks */}
+          {[reMin,0,dc].map(v=><text key={v} x={px(v)} y={H-mb+12} textAnchor="middle" fill={K.muted} fontSize={8}>{f3(v)}</text>)}
+          {[resPeak_im,0].filter(isFinite).map(v=><text key={v} x={ml-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={8}>{f3(v)}</text>)}
+          <text x={W/2} y={H-3} textAnchor="middle" fill={K.muted} fontSize={9}>Re[H_δ(jΩ)]</text>
+          <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={9} transform={`rotate(-90,12,${H/2})`}>Im[H_δ(jΩ)]</text>
+          <text x={ml+6} y={mt+12} fill={K.blue} fontSize={9}>Ω ≥ 0 (solid), Ω ≤ 0 (dashed)</text>
+        </svg>
+        <div style={{width:180,display:"flex",flexDirection:"column",gap:8}}>
+          {[
+            {label:"DC gain (1/Ks)",  val:f3(dc)+' rad/p.u.',   col:K.green},
+            {label:"H∞ (resonance peak)", val:f3(Hinf)+' rad/p.u.', col:K.red},
+            {label:"ωn",   val:f2(sys.freq_Hz)+' Hz', col:K.amber},
+            {label:"ζ",    val:f3(sys.zeta),           col:sys.zeta>0.05?K.green:K.red},
+            {label:"Q",    val:f2(sys.Q),               col:K.purple},
+          ].map(({label,val,col})=>(
+            <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px"}}>
+              <div style={{color:K.muted,fontSize:10}}>{label}</div>
+              <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+            </div>
+          ))}
+          <div style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+            H∞ = distance from peak to origin = c/(a·ω_d). Distance to −1 point determines gain margin.
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION PANEL  — Resonance curve: amplitude vs Ωf
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel7({ sys, params }) {
+  const Dvalues = [0.5, 1, 2, 4, 8];
+  const colors  = [K.red, K.orange, K.blue, K.green, K.teal];
+  const fArr = useMemo(() => {
+    const out = [];
+    for (let f=0.05; f<=8; f+=0.04) out.push(f);
+    return out;
+  }, []);
+
+  function sweepD(D) {
+    const a   = D / (2 * params.H);
+    const c2  = sys.c;
+    return fArr.map(f_Hz => {
+      const Omega = 2*Math.PI*f_Hz;
+      const re_d  = sys.wn2 - Omega*Omega;
+      const im_d  = a * Omega;
+      const denom2 = re_d*re_d + im_d*im_d;
+      return { f_Hz, amp: params.Af * c2 * Omega / Math.sqrt(denom2) };
+    });
+  }
+
+  const allSweeps = useMemo(() => Dvalues.map(D => sweepD(D)), [sys.wn2, sys.c, params.Af, params.H]);
+  const ampMax = Math.min(5, Math.max(...allSweeps.flat().map(p=>p.amp)));
+
+  const W=640, H=260, ml=56, mr=20, mt=16, mb=30, pw=W-ml-mr, ph=H-mt-mb;
+  const px = f  => ml + lin(f,0,8,0,pw);
+  const py = amp => mt + lin(amp,ampMax*1.1,0,0,ph);
+  const fn  = sys.freq_Hz;
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,color:K.text,fontSize:12,fontWeight:600}}>
+        Resonance Amplitude Curve — |Δω_ss| vs Forcing Frequency
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.bg} opacity={0.5}/>
+        {[0,1,2,3,4].map(v=><line key={v} x1={ml} y1={py(v)} x2={ml+pw} y2={py(v)} stroke={K.border} strokeWidth={1}/>)}
+        {[0,1,2,3,4].map(v=><text key={v} x={ml-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>)}
+        {allSweeps.map((sw,i)=>(
+          <path key={Dvalues[i]} d={svgPath(sw, p=>px(p.f_Hz), p=>py(p.amp))}
+            fill="none" stroke={colors[i]} strokeWidth={i===2?2.5:1.5}/>
+        ))}
+        {/* resonance line */}
+        <line x1={px(fn)} y1={mt} x2={px(fn)} y2={H-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>
+        {/* current Ωf marker */}
+        <line x1={px(params.Omega_f)} y1={mt} x2={px(params.Omega_f)} y2={H-mb} stroke={K.purple} strokeWidth={1.5} strokeDasharray="3,3"/>
+        {[0,1,2,3,4,5,6,7,8].map(f=><text key={f} x={px(f)} y={H-mb+12} textAnchor="middle" fill={K.muted} fontSize={9}>{f}</text>)}
+        {Dvalues.map((D,i)=>(
+          <text key={D} x={W-mr-2} y={py(sweepD(D).reduce((m,p)=>p.amp>m.amp?p:m,{amp:0}).amp)-4*(i-2)}
+            textAnchor="end" fill={colors[i]} fontSize={9}>D={D}</text>
+        ))}
+        <text x={px(fn)+4} y={mt+12} fill={K.amber} fontSize={9}>ωn</text>
+        <text x={px(params.Omega_f)+4} y={mt+22} fill={K.purple} fontSize={9}>Ωf</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,12,${H/2})`}>|Δω_ss| [rad/s]</text>
+        <text x={W/2} y={H-3} textAnchor="middle" fill={K.muted} fontSize={9}>Forcing frequency [Hz]</text>
+      </svg>
+      <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:11,color:K.muted,lineHeight:1.6}}>
+        <strong style={{color:K.text}}>Waterbed effect:</strong> Lower damping D sharpens the resonance peak but
+        also lowers the off-resonance floor. Higher D broadens and flattens the curve.
+        The H₂ norm (total area under |H_ω|²) scales as 1/√(H·D).
+      </div>
+    </div>
+  );
+}
+
 // === COMPONENTS APPENDED BELOW ===

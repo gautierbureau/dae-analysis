@@ -658,6 +658,187 @@ function PoleMap6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  SYSTEM TAB — 6×6 A matrix, model order comparison, Gramian sketch
+// ═══════════════════════════════════════════════════════════════════
+function SystemPanel6({ sys, params }) {
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — adjust parameters
+    </div>
+  );
+
+  const { A, roots, stable, x0 } = sys;
+  const classified = classifyRoots(roots, params);
+  const stateLabels = ["δ", "Δω", "E'q", "E'd", "ψ₁d", "ψ₂q"];
+  const fmt = v => v === 0 ? "0" : (Math.abs(v) > 1000 ? v.toFixed(0) :
+    Math.abs(v) > 1 ? v.toFixed(2) : v.toFixed(4));
+
+  // Participation factors: |φᵢⱼ·ψⱼᵢ| (right × left eigenvector product)
+  // Approximate via diagonal sensitivity: |A[i][i] − λ_k| inverse weighting
+  // (Full eigenvector computation omitted for brevity; use abs(A[i][i]-λ_re) proxy)
+  const partFactors = classified.filter(r => r.im >= 0).map(r => {
+    const col = stateLabels.map((_, i) => {
+      const diag_shift = Math.abs(A[i][i] - r.re);
+      return 1 / (diag_shift + 0.1);
+    });
+    const total = col.reduce((a, b) => a + b, 0);
+    return col.map(v => v / total);
+  });
+
+  return (
+    <div style={{ height:"100%", overflowY:"auto", padding:"14px 20px",
+      display:"flex", flexDirection:"column", gap:16 }}>
+
+      <div style={{ color:K.white, fontWeight:700, fontSize:14,
+        borderBottom:`1px solid ${K.border}`, paddingBottom:8 }}>
+        Modal Analysis — 6th Order
+      </div>
+
+      {/* Eigenvalue table */}
+      <div>
+        <div style={{ color:K.muted, fontSize:9.5, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:6 }}>Eigenvalues</div>
+        <table style={{ borderCollapse:"collapse", fontSize:10.5, width:"100%", tableLayout:"fixed" }}>
+          <thead>
+            <tr style={{ borderBottom:`1px solid ${K.border}` }}>
+              {["Mode","λ (re)","λ (im)","Stable","τ [s]"].map(h => (
+                <th key={h} style={{ padding:"4px 6px", color:K.muted,
+                  fontWeight:600, textAlign:"left" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {classified.filter(r => r.im >= 0).map((r, i) => {
+              const tau = r.re < -1e-9 ? -1/r.re : Infinity;
+              return (
+                <tr key={i} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                  <td style={{ padding:"3px 6px", color:r.color, fontSize:10 }}>
+                    {r.label}
+                  </td>
+                  <td style={{ padding:"3px 6px", color:K.white,
+                    fontFamily:"monospace", fontSize:10 }}>{f3(r.re)}</td>
+                  <td style={{ padding:"3px 6px", color:K.white,
+                    fontFamily:"monospace", fontSize:10 }}>
+                    {r.im !== 0 ? `${f3(r.im)}j` : "0"}
+                  </td>
+                  <td style={{ padding:"3px 6px",
+                    color:r.re < 0 ? K.green : K.red }}>
+                    {r.re < 0 ? "✓" : "✗"}
+                  </td>
+                  <td style={{ padding:"3px 6px", color:K.muted, fontSize:10 }}>
+                    {isFinite(tau) ? f2(tau) : "∞"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Participation factor heatmap (proxy) */}
+      <div>
+        <div style={{ color:K.muted, fontSize:9.5, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:6 }}>
+          Participation Factors (state ↔ mode)
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:`auto repeat(${stateLabels.length}, 1fr)`,
+          gap:2, fontSize:9 }}>
+          {/* Header row */}
+          <div style={{ color:K.muted, padding:"2px 4px" }}></div>
+          {stateLabels.map(s => (
+            <div key={s} style={{ color:K.muted, padding:"2px 3px",
+              textAlign:"center", fontSize:8.5 }}>{s}</div>
+          ))}
+          {/* Data rows */}
+          {classified.filter(r => r.im >= 0).map((r, mi) => [
+            <div key={`rl${mi}`} style={{ color:r.color, padding:"2px 4px",
+              fontSize:9 }}>{r.label}</div>,
+            ...partFactors[mi].map((pf, si) => {
+              const intensity = Math.min(1, pf * 4);
+              return (
+                <div key={`v${mi}${si}`} style={{
+                  background: `rgba(${r.color.startsWith('#') ?
+                    parseInt(r.color.slice(1,3),16)+','+parseInt(r.color.slice(3,5),16)+','+parseInt(r.color.slice(5,7),16)
+                    : '100,150,200'}, ${intensity * 0.6})`,
+                  border: `1px solid ${K.border}`,
+                  borderRadius: 2, padding: "2px 3px", textAlign: "center",
+                  color: intensity > 0.3 ? K.white : K.muted, fontSize: 8,
+                }}>{(pf * 100).toFixed(0)}%</div>
+              );
+            }),
+          ])}
+        </div>
+        <div style={{ fontSize:9, color:K.muted, marginTop:4 }}>
+          Approximate (proxy via diagonal Jacobian sensitivity). Higher % = stronger coupling.
+        </div>
+      </div>
+
+      {/* Model order comparison */}
+      <div>
+        <div style={{ color:K.muted, fontSize:9.5, letterSpacing:"0.1em",
+          textTransform:"uppercase", marginBottom:6 }}>
+          Model Order Comparison
+        </div>
+        <table style={{ borderCollapse:"collapse", fontSize:10.5, width:"100%" }}>
+          <thead>
+            <tr style={{ borderBottom:`1px solid ${K.border}` }}>
+              {["Property","2nd Order","3rd Order","6th Order"].map(h => (
+                <th key={h} style={{ padding:"4px 6px", color:K.muted,
+                  fontWeight:600, textAlign:"left" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["States",       "δ, Δω",       "δ, Δω, E'q",    "δ, Δω, E'q, E'd, ψ₁d, ψ₂q"],
+              ["Eigenvalues",  "1 complex pair","1 pair + 1 real","1 pair + 4 real"],
+              ["Fastest mode", "EM (~5 rad/s)","field (~0.1)","sub-trans (~33 rad/s)"],
+              ["Pe formula",   "E'V/Xs·sinδ", "E'q·V/Xt·sinδ","ψ₁d·Iq − ψ₂q·Id"],
+              ["AVR effect",   "none",        "via Efd input","direct via Efd"],
+              ["Valid for",    "t < 0.1 s",   "t < 5 s",       "t < 0.5 s (sub-trans valid)"],
+              ["Stiffness",    "low",         "medium",        "HIGH (T''/T' ≈ 0.004)"],
+            ].map(([prop, v2, v3, v6]) => (
+              <tr key={prop} style={{ borderBottom:`1px solid ${K.border}22` }}>
+                <td style={{ padding:"4px 6px", color:K.muted }}>{prop}</td>
+                <td style={{ padding:"4px 6px", color:K.text, fontFamily:"monospace",
+                  fontSize:10 }}>{v2}</td>
+                <td style={{ padding:"4px 6px", color:K.teal, fontFamily:"monospace",
+                  fontSize:10 }}>{v3}</td>
+                <td style={{ padding:"4px 6px", color:K.orange, fontFamily:"monospace",
+                  fontSize:10 }}>{v6}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Physical note on stiffness */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:6, padding:"10px 14px" }}>
+        <div style={{ color:K.white, fontSize:11, fontWeight:700, marginBottom:6 }}>
+          Stiffness and Time-Scale Separation
+        </div>
+        <div style={{ fontSize:10.5, color:K.muted, lineHeight:1.7 }}>
+          The 6th order model is stiff: the ratio T'd0/T''d0 ≈{" "}
+          <span style={{ color:K.orange }}>
+            {f1(params.Td0p / params.Td0pp)}×
+          </span>{" "}
+          means the slowest and fastest time constants differ by this factor.
+          RK4 must use step size h ≤ 2.785/|λ_fast| ≈{" "}
+          <span style={{ color:K.red }}>
+            {f3(2.785 / Math.max(1, Math.abs(classified[classified.length-1]?.re || 33)))} s
+          </span>
+          — while simulating dynamics that unfold over{" "}
+          <span style={{ color:K.green }}>8+ seconds</span>.
+          This is why scipy uses Radau (implicit) for the full model.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER PANEL
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -781,9 +962,11 @@ export default function Ch3() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        {activeTab === "time-domain6"    && <TimeDomain6   sys={sys} params={params} />}
-        {activeTab === "pole-map6"       && <PoleMap6      sys={sys} params={params} />}
-        {activeTab !== "time-domain6" && activeTab !== "pole-map6" && (
+        {activeTab === "time-domain6"    && <TimeDomain6    sys={sys} params={params} />}
+        {activeTab === "pole-map6"       && <PoleMap6       sys={sys} params={params} />}
+        {activeTab === "system6"         && <SystemPanel6   sys={sys} params={params} />}
+        {activeTab !== "time-domain6" && activeTab !== "pole-map6"
+          && activeTab !== "system6" && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

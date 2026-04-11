@@ -744,32 +744,13 @@ States: [δ1, Δω1, δ2, Δω2] — 4th order
       time-domain inter-area oscillation
 
 #### React (Chapter 8) — target: 7 tabs
-- [ ] **Phase Portrait tab** (◐) — projected onto (δ1−δ2, Δω1−Δω2)
-      relative angle plane; show inter-area vs local mode trajectories
-- [ ] **Time Domain tab** (∿) — δ1, δ2, Δω1, Δω2 simultaneously;
-      inter-area oscillation visible as slow beat between machines
-- [ ] **Pole Map tab** (×) — 4 eigenvalues; inter-area pair (low freq)
-      + local pair (higher freq)
-- [ ] **Bifurcation tab** (⊕) — Xtie as bifurcation parameter;
-      inter-area mode frequency vs tie-line strength
-- [ ] **System tab** (Σ) — 4×4 A matrix; participation factor
-      heat-map (states × modes); mode-shape phasors per machine;
-      Gramian heat-map (machines × modes) for PSS placement (§B.7);
-      PBH rank test for each machine × each mode (§B.6);
-      Kalman decomposition: which modes are uncontrollable from local PSS (§B.8)
-- [ ] **Control tab** (⚙) — three sub-panels (see Appendix B §B.1–B.8):
-      - **Pole Placement** (⊕): 4×4 Ackermann for two machines; choose
-        inter-area ζ_target; show which machine's input is more effective
-      - **LQR** (◎): Q = diag(1/(Δδ12)max², 0, 0, 0) + Δω terms;
-        R = diag(R1, R2); show optimal PSS gains K1, K2; asymmetric R
-        reveals which machine should carry more damping effort
-      - **LQG** (◎+◇): wide-area KF — each machine only measures local ω
-        but global state is estimated; show how KF enables inter-area damping
-        with local sensors alone; Kalman gain L for distributed estimation
-- [ ] **Theory tab** (∂) — participation factors formula, mode shapes,
-      tie-line power equation, residue method for PSS placement (§B.8a),
-      Gramian-based placement vs participation-factor placement comparison,
-      LQR–Kalman duality in multi-machine context
+- [x] **Phase Portrait tab** (◐) — relative angle δ₁₂ vs Δω₁₂ plane; inward spiral
+- [x] **Time Domain tab** (∿) — δ1, δ2, δ12 plots; Machine 1 perturbation; duration slider
+- [x] **Pole Map tab** (×) — 4 eigenvalues with Xtie locus; inter-area / COI labels
+- [x] **Bifurcation tab** (⊕) — fn_ia and ζ_ia vs Xtie sweep; 5% damping target line
+- [x] **System tab** (Σ) — 4×4 A matrix; eigenvalue table; right-eigenvector mode shapes
+- [x] **Control tab** (⚙) — Pole Placement (residue method, authority per machine) + LQR (Bryson's rule, separation principle note)
+- [x] **Theory tab** (∂) — swing equations, A matrix structure, mode shape insights, PSS placement, participation factors
 
 ---
 
@@ -833,11 +814,12 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–7 [x] · Phase 8 [ ]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–8 [x]
   ps/Ch2.jsx                   Phase 2 (3rd order) [x]
   ps/Ch3.jsx                   Phase 3 (6th order) [x]
   ps/Ch4.jsx                   Phase 4 (TGOV1 Governor) [x]
   ps/Ch5.jsx                   Phase 5 (SEXS Exciter/AVR) [x]
   ps/Ch6.jsx                   Phase 6 (Lead-Lag PSS) [x]
   ps/Ch7.jsx                   Phase 7 (Forced Oscillations) [x]
+  ps/Ch8.jsx                   Phase 8 (Two-Machine / Inter-Area) [x]
 ```

@@ -117,6 +117,269 @@ and h = 1.2·h_max (RK4 diverges, BDF1 remains bounded).
 
 ---
 
+## Appendix B — Control Theory Applied to Power Systems
+
+The `NonlinearSystem.jsx` Control tab (⚙) implements four sub-panels:
+**Pole Placement**, **LQR**, **Luenberger Observer**, and **Kalman Filter**,
+plus an **LQG** combined view in the Theory tab.
+All of these map directly onto power systems engineering.
+This appendix records the precise correspondence so each React chapter
+knows what to wire up, and why.
+
+---
+
+### B.1  State Feedback — Pole Placement (Ackermann)
+
+**In NonlinearSystem:** places the 2×2 oscillator eigenvalues at user-chosen
+complex locations via K = e₂ᵀ·Mc⁻¹·p_cl(A), where p_cl is the desired
+characteristic polynomial.
+
+**In Power Systems:**
+
+| Chapter | Plant input u | States (A order) | Placement goal |
+|---------|--------------|------------------|----------------|
+| Ch.4 Governor | ΔPm correction | 3 (δ, Δω, Pm) | Move governor mode to target ζ |
+| Ch.5 AVR | ΔEfd (via VPSS) | 4+ (add Efd) | Keep electromechanical mode in LHP as Ka increases |
+| Ch.6 PSS | VPSS added to Vref | 6+ (add PSS states) | Restore ζ ≥ 0.05 eroded by AVR |
+| Ch.8 Multi-machine | VPSS on machine 1 or 2 | 4 (two machines) | Damp inter-area mode |
+
+Ackermann's formula applies unchanged; the only change is the dimension
+of Mc = [B | AB | … | Aⁿ⁻¹B] and the number of desired pole locations.
+
+**Key power-system insight:** the PSS is fundamentally a state-feedback
+controller that adds damping torque to the electromechanical mode.
+The classic lead-lag tuning method is an approximate pole-placement.
+
+---
+
+### B.2  Linear Quadratic Regulator (LQR) — CARE
+
+**In NonlinearSystem:** minimises J=∫₀^∞(Q‖x‖²+Ru²)dt by solving the
+Continuous Algebraic Riccati Equation (CARE):
+
+```
+AᵀP + PA − P·B·R⁻¹·Bᵀ·P + Q = 0    →   K = R⁻¹·Bᵀ·P
+```
+
+**In Power Systems:**
+
+| Chapter | State weights Q | Control weight R | Physical interpretation |
+|---------|----------------|-----------------|------------------------|
+| Ch.4 Governor | Q = diag(0, 1/Δωmax²) | 1/ΔPmmax² | Penalise frequency deviation vs governor effort |
+| Ch.6 PSS | Q = diag(1/δmax², 1/Δωmax²) | 1/VPSSmax² | Penalise rotor excursion vs stabiliser effort |
+| Ch.8 Multi | Q = diag(1/(δ1−δ2)max², …) | as above | Penalise relative angle vs each PSS effort |
+
+**Design rule:** set Q = diag(1/x²ₘₐₓ), R = 1/u²ₘₐₓ (Bryson's rule).
+Increasing Q/R tightens damping at the cost of higher VPSS excursion.
+
+**Nonlinear caveat (Phases 5–6):** LQR guarantees apply to the
+linearisation around (δ0, 0). For large-signal faults, the closed-loop
+basin of attraction must still be verified via the Phase Portrait tab.
+
+---
+
+### B.3  Luenberger Observer — State Estimator
+
+**In NonlinearSystem:** constructs L so that (A − L·C) has eigenvalues at
+chosen locations (typically 3–5× faster than the plant); uses Ackermann
+on the dual system (Aᵀ, Cᵀ).
+
+**In Power Systems:**
+
+| Chapter | Output y (measured) | Unmeasured states | Observer role |
+|---------|--------------------|--------------------|---------------|
+| Ch.2 3rd order | ΔVt, ΔP (terminal) | E'q | Estimate field flux from electrical outputs |
+| Ch.3 6th order | ΔVt, ΔP, ΔQ | E'd, ψ1d, ψ2q | Reconstruct sub-transient states |
+| Ch.5 AVR | ΔVt | δ, Δω (speed not on PMU) | Estimate angle/speed from voltage |
+| Ch.8 Multi | Local ΔP, ΔQ | Remote machine δ₂, Δω₂ | Wide-area state estimation |
+
+**PMU context:** modern Phasor Measurement Units (PMUs) measure Vt and I
+at 50 Hz sampling. They give accurate Δω from frequency tracking, but
+E'q and sub-transient fluxes are never directly measured — the observer
+is mandatory for full-state feedback.
+
+**Placement rule (same as NL page):** observer poles = 3–5× faster than
+the slowest closed-loop plant pole, to keep estimation lag negligible.
+
+**Dual to pole placement:** designing L on (A, C) is identical in
+algebra to designing K on (Aᵀ, Cᵀ) — the same Ackermann code is reused.
+
+---
+
+### B.4  Kalman Filter — Optimal State Estimator
+
+**In NonlinearSystem:** solves the Filter CARE:
+
+```
+A·S + S·Aᵀ − S·Cᵀ·Rn⁻¹·C·S + Qn = 0    →   L = S·Cᵀ·Rn⁻¹
+```
+
+where Qn = process noise covariance, Rn = measurement noise variance.
+
+**In Power Systems:**
+
+| Noise source | Qn entry | Physical origin |
+|-------------|----------|-----------------|
+| Load fluctuations | Q_Pm | Stochastic load changes (≈ σ² of active power variations) |
+| Renewable injection | Q_δ | Wind / solar intermittency driving angle noise |
+| Vt measurement noise | Rn | PMU resolution ≈ 0.01–0.1% of rated voltage |
+| Δω measurement noise | Rn | GPS timing jitter → frequency error ≈ 1–5 mHz |
+
+**Key property (same as NL page):** Kalman filter is the **LQR dual** —
+the filter CARE is the LQR CARE for the transposed system (Aᵀ, Cᵀ, Qn, Rn).
+Designing KF after LQR costs zero additional effort.
+
+**WAMS application (Ch.8):** Wide-Area Measurement Systems use a
+centralized Kalman filter aggregating PMU feeds from all machines.
+This gives the global state estimate needed for wide-area PSS.
+
+---
+
+### B.5  LQG — Combined Optimal Controller + Observer
+
+**In NonlinearSystem:** combines LQR gain K with Kalman gain L.
+Certainty Equivalence Principle: replace true x by estimated x̂ in
+the LQR law u = −K·x̂. Closed-loop poles = {plant poles under K} ∪
+{observer poles under L} (Separation Principle).
+
+**In Power Systems:**
+
+```
+ẋ̂ = A·x̂ + B·u + L·(y − C·x̂)     [Kalman filter / observer]
+u  = −K·x̂                           [LQR state feedback on estimate]
+```
+
+*Closed-loop eigenvalues* = controller poles ∪ observer poles.
+This is the theoretical foundation of modern PSS design in practice
+(e.g., H₂-optimal PSS, used in some grid codes as performance baseline).
+
+**Chapter mapping:**
+- Ch.6: LQG PSS = LQR VPSS + Kalman Δω estimator (if Δω noisy)
+- Ch.8: LQG with wide-area KF + LQR on relative angles
+
+---
+
+### B.6  Controllability, Observability, and PBH Test
+
+**In NonlinearSystem:** Mc = [B|AB|A²B], Oc = [C; CA; CA²], PBH rank test
+reveal that the z-state is uncontrollable and unobservable from (u,y).
+
+**In Power Systems:**
+
+| System | Controllability from | Uncontrollable mode(s) | Physical meaning |
+|--------|---------------------|------------------------|-----------------|
+| SMIB Ch.1 | Pm, VPSS | None (fully ctrl.) | Governor and PSS can reach all modes |
+| SMIB 6th order | Efd (AVR) | Sub-transient ψ1d, ψ2q (nearly) | Fast flux modes barely excited by slow AVR |
+| Two-machine Ch.8 | Local PSS machine 1 | Inter-area mode (if symmetric) | Symmetric system → local PSS cannot control inter-area swing |
+
+**Observability mapping:**
+
+| System | Measured output | Unobservable mode(s) |
+|--------|---------------|----------------------|
+| SMIB Ch.1 | ω only | None (ω sees both δ and Δω) |
+| SMIB 3rd order | Vt | E'q nearly unobservable if X'd ≈ Xd |
+| Two-machine Ch.8 | P₁₂ only | Local modes (if symmetric, tie power is blind to in-phase swing) |
+
+**PBH test in React (Ch.6+):** display rank[λᵢI−A | B] and rank[λᵢI−A; C]
+for each eigenvalue to show which modes the PSS can and cannot control.
+
+---
+
+### B.7  Gramians, H₂ Norm, and Model Reduction
+
+**In NonlinearSystem:** Wc (controllability Gramian), Wo (observability Gramian)
+and H₂ norm via Parseval: ‖Hy‖₂² = n₀²/(2·a₁·a₀).
+
+**In Power Systems:**
+
+| Metric | Formula | Power systems interpretation |
+|--------|---------|------------------------------|
+| ‖TΔω/ΔPm‖₂ | √(n₀²/2a₁a₀) | RMS speed deviation per unit white-noise load disturbance → frequency quality index |
+| ‖TΔω/ΔPm‖∞ | max over ω | Peak frequency deviation → worst-case for load event sizing |
+| Wc for mode i | Gramian component | How much Pm/VPSS energy excites mode i — guides PSS input selection |
+| Wo for mode i | Gramian component | How well mode i appears in ω/Vt measurement — guides PSS output selection |
+| Balanced truncation | Wc·Wo eigenvalues | Drop modes with small Hankel singular values → reduced model for real-time control |
+
+**Chapter applications:**
+- Ch.4 Governor: compute H₂ norm vs R (droop) to optimise frequency response quality
+- Ch.7 Forced osc.: H₂ vs resonance frequency shows sensitivity peak at ωn
+- Ch.8 Multi: Gramian heat-map (machines × modes) identifies best PSS location
+
+---
+
+### B.8  Kalman Decomposition and Minimal Realization
+
+**In NonlinearSystem:** at μ=0 the system decomposes into
+(Ctrl+Obs: x,y) and (Unctrl+Unobs: z). Minimal realization is 2nd order.
+
+**In Power Systems:**
+
+| Scenario | Decomposition | Consequence |
+|---------|--------------|-------------|
+| SMIB 6th order, PSS on ω | Ctrl+Obs: δ,Δω,E'q; Unctrl/Unobs: fast flux states | PSS only controls the electromechanical + electrical mode pair; sub-transient modes invisible |
+| Symmetric two-machine | Ctrl+Obs: in-phase (freq) mode; Unctrl+Obs (from local PSS): inter-area mode | Local PSS useless for inter-area; need wide-area or coordinated PSS |
+| 6th order with only ΔP measured | Ctrl+Obs: varies; Unctrl+Unobs: modes with zero residue in ΔP TF | Model reduction to minimal realization gives tractable controller |
+
+**Residue method for PSS (B.8a):**
+The residue of the electromechanical mode in the open-loop transfer
+function H_ΔP/VPSS(s) determines the phase compensation needed:
+
+```
+Residue R₁ = C·adj(λ₁I−A)·B / det'(λ₁I−A)
+Phase compensation = 180° − ∠R₁
+Lead-lag T1/T2 must provide this phase shift at ω = Im(λ₁)
+```
+
+This is the standard IEEE PSS2B/PSS4B tuning procedure, and is the
+**power-system-specific application of the residue panel** already
+visible in NonlinearSystem.jsx's System tab.
+
+---
+
+### B.9  Eigenvalue Sensitivity
+
+**In NonlinearSystem:** sens(a) = |∂Re(λ)/∂a|, bar chart for all 6 parameters.
+
+**In Power Systems:**
+
+| Parameter | ∂Re(λEM)/∂π | ∂Im(λEM)/∂π | Design implication |
+|-----------|------------|------------|-------------------|
+| H (inertia) | +D/(4H²√(Ks·M)) | −ωn/(2H) | Larger H → slower mode, less sensitive |
+| D (damping) | −1/(2M) | 0 | D directly sets damping rate |
+| Xs (reactance) | +cos(δ0)·E'V/(2M·Xs²·ωn) | via Ks | Tighter connection → faster, harder mode |
+| Pm (loading) | +(Pm/Pmax)/(2M·Ks·ωn) | — | Higher loading → weaker mode |
+| Ka (AVR gain) | ∂Re(λ)/∂Ka via characteristic poly | — | Hopf boundary → max safe Ka |
+| Ks (PSS gain) | −|R₁|·cos(∠R₁) | ±|R₁|·sin(∠R₁) | Residue magnitude sets gain sensitivity |
+
+**React implementation:** the System tab (Σ) should display this
+bar chart (identical widget to NonlinearSystem) from Ch.1 onward,
+replacing generic parameter names with H, D, Xs, Pm, E', Ka, Ks.
+
+---
+
+### B.10  Bode and Nyquist — Frequency Domain Tools
+
+**In NonlinearSystem:** Bode tab shows |H_y(jω)| and ∠H_y(jω) vs
+log-frequency for current μ and for μ=0; Nyquist shows the image of
+the imaginary axis in the complex plane.
+
+**In Power Systems:**
+
+| Transfer function | Bode meaning | Nyquist meaning |
+|------------------|-------------|-----------------|
+| H_Δω/Pm(jω) | Governor bandwidth; resonance peak at ωn shows weak damping | Encirclement of −1/Ka gives AVR stability margin |
+| H_Vt/Efd(jω) | AVR bandwidth; DC gain = 1/(Xd−X'd)·cos(δ0) | Gain/phase margins for AVR loop |
+| H_Δω/VPSS(jω) | PSS plant; notch at ωn before lead-lag compensation | Post-compensation Nyquist stays away from −1 |
+| Loop gain L(jω)=Ka·G(jω) | Gain margin = distance to −1; phase margin at 0 dB crossing | Standard stability certification per IEEE Std 421.5 |
+
+**Waterbed (Bode sensitivity) integral:**
+For any stable loop, ∫log|S(jω)|dω = 0, where S = 1/(1+L).
+In power systems: improving damping at ωn inevitably worsens
+response at another frequency — visible as the Bode plot "bump"
+shifting when PSS gain is increased beyond optimal.
+
+---
+
 ## UI Framework — NonlinearSystem-inspired tab structure
 
 Every React chapter follows the same tab architecture as
@@ -203,6 +466,10 @@ Ks = (E'·V / Xs)·cos(δ0)   [synchronising coefficient]
       - A matrix entries table with current numerical values
       - Modal summary: ωn, ζ, σ, τ, fd
       - Synchronising and damping torque decomposition
+      - Controllability Mc = [B|AB] and rank (from Pm input) — Appendix B §B.6
+      - Observability Oc = [C; CA] and rank (from Δω output)
+      - Eigenvalue sensitivity bar chart (H, D, Xs, Pm, E') — Appendix B §B.9
+      - H₂ norm ‖TΔω/Pm‖₂ as frequency quality index — Appendix B §B.7
 
 ---
 
@@ -235,9 +502,11 @@ Pe = E'q·Iq + (Xd − X'd)·Id·Iq  [or simplified Pe = (E'q·V/X'd)·sin(δ)]
       new electrical (real) pole; slider to compare vs 2nd order
 - [ ] **Bifurcation tab** (⊕) — T'd0 and Xd−X'd as parameters;
       Efd as quasi-bifurcation parameter (constant Efd vs regulated)
-- [ ] **System tab** (Σ) — 3×3 A matrix display, mode participation
+- [ ] **System tab** (Σ) — 3×3 A matrix display, mode participation;
+      controllability from Efd input (can AVR control all 3 modes?);
+      observability from ΔVt output; eigenvalue sensitivity vs T'd0 (§B.9)
 - [ ] **Theory tab** (∂) — state-space derivation for 3rd order,
-      comparison table with 2nd order
+      comparison table with 2nd order, residue of electrical mode in H_Vt/Efd
 
 ---
 
@@ -271,9 +540,12 @@ dE'd/dt  = (−E'd + (Xq − X'q)·Iq) / T'q0
 - [ ] **Bifurcation tab** (⊕) — T''d0 and T''q0 as parameters;
       show sub-transient poles moving
 - [ ] **System tab** (Σ) — 6×6 A matrix (collapsed view), participation
-      factor heat-map (states × modes)
+      factor heat-map (states × modes); Gramians Wc, Wo for the
+      2-input (Pm, Efd), 2-output (Δω, ΔVt) system; Kalman decomposition
+      showing which modes are nearly uncontrollable from Efd (sub-transient) (§B.7–B.8);
+      minimal realization order: which modes survive model reduction?
 - [ ] **Theory tab** (∂) — full 6th order A matrix structure,
-      comparison table across model orders
+      comparison table across model orders, Gramian-based model reduction rationale
 
 ---
 
@@ -298,7 +570,7 @@ Tg = governor time constant
 - [x] `ps_governor.py` — SMIB + governor, 3-state system,
       eigenvalue shift vs Tg and R, time-domain frequency response
 
-#### React (Chapter 4) — target: 6 tabs
+#### React (Chapter 4) — target: 7 tabs
 - [ ] **Phase Portrait tab** (◐) — project onto (δ, Δω); show how
       governor changes the equilibrium manifold
 - [ ] **Time Domain tab** (∿) — load step scenario; Pm, δ, Δω
@@ -308,8 +580,15 @@ Tg = governor time constant
 - [ ] **Bifurcation tab** (⊕) — R and Tg as parameters; show
       governor mode moving, droop effect on frequency deviation
 - [ ] **System tab** (Σ) — 3×3 A matrix, governor block diagram
-      as a static SVG schematic
-- [ ] **Theory tab** (∂) — governor state-space, TGOV1 equations
+      as static SVG; Bode of H_Δω/Pm(jω); eigenvalue sensitivity bar chart
+      (H, D, Xs, R, Tg); H₂ norm vs droop R (frequency quality index)
+- [ ] **Control tab** (⚙) — two sub-panels (see Appendix B):
+      - **Pole Placement** (⊕): Ackermann on 3×3 system; place 3
+        eigenvalues; show resulting damping ζ vs desired poles
+      - **LQR** (◎): sliders for Q_δ, Q_Δω, Q_Pm, R_ΔPm; CARE solution
+        displayed; show ζ improvement vs uncontrolled; Bryson's rule hint
+- [ ] **Theory tab** (∂) — governor state-space, TGOV1 equations,
+      droop interpretation, LQR duality note
 
 ---
 
@@ -334,19 +613,30 @@ Te = exciter time constant
       model, effect of Ka on eigenvalues (root locus vs Ka),
       interaction with electromechanical mode
 
-#### React (Chapter 5) — target: 7 tabs (first with Control tab)
+#### React (Chapter 5) — target: 8 tabs
 - [ ] **Phase Portrait tab** (◐) — show how high Ka distorts basin of attraction
 - [ ] **Time Domain tab** (∿) — voltage recovery after fault;
       compare no-AVR / low-Ka / high-Ka
-- [ ] **Pole Map tab** (×) — show electromechanical mode moving
-      toward RHP as Ka increases
+- [ ] **Bode tab** (〜) — H_Vt/Efd(jω): gain/phase margins vs Ka;
+      waterbed effect as Ka pushes system toward instability
+- [ ] **Pole Map tab** (×) — root locus vs Ka; electromechanical mode
+      moving toward RHP; Hopf boundary marked
 - [ ] **Bifurcation tab** (⊕) — Ka as bifurcation parameter →
       **Hopf bifurcation**: mode crosses imaginary axis
-      (analogous to μ in NonlinearSystem.jsx)
-- [ ] **System tab** (Σ) — expanded A matrix, Vt computation
-- [ ] **Control tab** (⚙) — Ka slider as root-locus control; target ζ≥0.05
+      (analogous to μ in NonlinearSystem.jsx); ωn(Ka) and ζ(Ka) curves
+- [ ] **System tab** (Σ) — A matrix with Efd state; residue of
+      electromechanical mode in H_ΔP/VPSS TF → phase compensation
+      needed for PSS (preview of Ch.6); eigenvalue sensitivity vs Ka
+- [ ] **Control tab** (⚙) — three sub-panels (see Appendix B §B.1–B.3):
+      - **Pole Placement** (⊕): choose Ka to place electromechanical
+        mode at target ζ; Ackermann on full A matrix with Efd column
+      - **LQR** (◎): Q_δ, Q_Δω, R_Efd sliders; CARE solution;
+        closed-loop ζ vs uncontrolled; Bryson's rule
+      - **Luenberger** (◈): estimate [δ̂, Δω̂] from ΔVt measurement
+        (ω not always available on older units); observer pole
+        placement 3× faster than plant; show estimation error decay
 - [ ] **Theory tab** (∂) — exciter state-space, Vt derivation,
-      why AVR can destabilise
+      why AVR can destabilise, LQR–Kalman duality preview
 
 ---
 
@@ -372,17 +662,38 @@ States: (washout state, lead-lag state)
       and lead-lag ratio, root locus, time-domain comparison
       (no PSS / with PSS / over-gain PSS)
 
-#### React (Chapter 6) — target: 7 tabs
+#### React (Chapter 6) — target: 9 tabs (full control suite)
 - [ ] **Phase Portrait tab** (◐) — show basin of attraction restoration with PSS
 - [ ] **Time Domain tab** (∿) — three overlays: no-PSS / tuned-PSS / over-gain-PSS
+- [ ] **Bode tab** (〜) — H_Δω/VPSS(jω) open-loop plant; phase-lead effect
+      of T1/T2 compensation; post-compensation Bode; waterbed bump
+- [ ] **Nyquist tab** (○) — loop gain L(jω) = Ks·H(jω); encirclement count;
+      gain and phase margins per IEEE Std 421.5
 - [ ] **Pole Map tab** (×) — show damping recovery as Ks increases;
-      over-gain instability boundary
+      over-gain instability boundary; all PSS + AVR + EM poles
 - [ ] **Bifurcation tab** (⊕) — Ks (PSS gain) as parameter;
       show optimal Ks that maximises ζ before over-gain destabilises
-- [ ] **System tab** (Σ) — full A matrix with AVR + PSS states
-- [ ] **Control tab** (⚙) — T1, T2, Ks interactive; phase-lead design widget
+- [ ] **System tab** (Σ) — full A matrix with AVR + PSS states;
+      residue of EM mode in H_ΔP/VPSS(s) → required phase lead (§B.8a);
+      PBH test: rank[λᵢI−A | B_PSS] for each eigenvalue;
+      eigenvalue sensitivity vs Ks (§B.9)
+- [ ] **Control tab** (⚙) — five sub-panels mirroring NonlinearSystem.jsx
+      (see Appendix B §B.1–B.5):
+      - **Pole Placement** (⊕): full-order Ackermann; set desired ζ_target;
+        display K gains and resulting pole map
+      - **LQR** (◎): Q_δ, Q_Δω, R_VPSS sliders (Bryson's rule hint);
+        CARE solution P displayed; ζ before/after; nonlinear caveat for large faults
+      - **Luenberger** (◈): observe [δ̂, Δω̂, Ê'q] from ΔVt and ΔP;
+        pole placement on dual (Aᵀ, Cᵀ); show estimation error time domain;
+        rule-of-thumb: obs poles ×3 faster than plant
+      - **Kalman Filter** (◇): Qn (load noise), Rn (PMU noise) sliders;
+        filter CARE solution S; Kalman gain L; estimation quality vs noise ratio;
+        LQR–Kalman duality table (same CARE, transposed system)
+      - **LQG** (◎+◇): certainty equivalence: u=−K·x̂; separation principle;
+        closed-loop poles = {LQR poles} ∪ {KF poles}; compare to pure LQR
 - [ ] **Theory tab** (∂) — full A matrix with all control states,
-      phase-lead design rationale
+      residue-based PSS tuning (classic IEEE method vs LQR vs LQG),
+      waterbed / Bode sensitivity integral, phase-lead design rationale
 
 ---
 
@@ -413,18 +724,24 @@ Af = forcing amplitude
       (2nd and 6th order), frequency sweep, amplitude spectrum,
       resonance identification, forced vs free response comparison
 
-#### React (Chapter 7) — target: 6 tabs
+#### React (Chapter 7) — target: 7 tabs
 - [ ] **Phase Portrait tab** (◐) — show limit-cycle-like closed orbit
       at resonance (forced, not autonomous); contrast with free decay
 - [ ] **Time Domain tab** (∿) — sinusoidal steady-state; toggle
       forced vs free; Ωf slider updates in real time
-- [ ] **Bode tab** (〜) — |δ(jΩ)| frequency response; resonance peak
-      at ωn; Q-factor annotation
-- [ ] **Nyquist tab** (○) — Nyquist diagram of linearized SMIB TF
+- [ ] **Bode tab** (〜) — |δ(jΩ)| and |Δω(jΩ)| frequency response;
+      resonance peak at ωn; Q-factor and 3 dB bandwidth annotation;
+      H₂ norm bar shows total RMS disturbance amplification (§B.7)
+- [ ] **Nyquist tab** (○) — Nyquist diagram of linearized SMIB TF;
+      H∞ norm = distance from −1 to curve (disturbance rejection margin)
 - [ ] **Bifurcation tab** (⊕) — Ωf as "bifurcation" parameter →
-      amplitude vs Ωf (resonance curve); sweep Af and D
+      amplitude vs Ωf (resonance curve); sweep Af and D;
+      show waterbed: damping one frequency range amplifies another (§B.10)
+- [ ] **System tab** (Σ) — H₂ norm ‖TΔω/Pm‖₂ vs D and H;
+      Gramian Wc and Wo for the undamped resonance case
 - [ ] **Theory tab** (∂) — steady-state amplitude formula, Q-factor,
-      forced vs free response distinction
+      forced vs free response distinction, H₂/H∞ disturbance norms,
+      Bode sensitivity integral (waterbed) applied to power systems
 
 ---
 
@@ -470,11 +787,23 @@ States: [δ1, Δω1, δ2, Δω2] — 4th order
 - [ ] **Bifurcation tab** (⊕) — Xtie as bifurcation parameter;
       inter-area mode frequency vs tie-line strength
 - [ ] **System tab** (Σ) — 4×4 A matrix; participation factor
-      heat-map (states × modes); mode-shape phasors per machine
-- [ ] **Control tab** (⚙) — PSS placement: which machine maximises
-      damping? Show participation factors driving the choice
+      heat-map (states × modes); mode-shape phasors per machine;
+      Gramian heat-map (machines × modes) for PSS placement (§B.7);
+      PBH rank test for each machine × each mode (§B.6);
+      Kalman decomposition: which modes are uncontrollable from local PSS (§B.8)
+- [ ] **Control tab** (⚙) — three sub-panels (see Appendix B §B.1–B.8):
+      - **Pole Placement** (⊕): 4×4 Ackermann for two machines; choose
+        inter-area ζ_target; show which machine's input is more effective
+      - **LQR** (◎): Q = diag(1/(Δδ12)max², 0, 0, 0) + Δω terms;
+        R = diag(R1, R2); show optimal PSS gains K1, K2; asymmetric R
+        reveals which machine should carry more damping effort
+      - **LQG** (◎+◇): wide-area KF — each machine only measures local ω
+        but global state is estimated; show how KF enables inter-area damping
+        with local sensors alone; Kalman gain L for distributed estimation
 - [ ] **Theory tab** (∂) — participation factors formula, mode shapes,
-      tie-line power equation
+      tie-line power equation, residue method for PSS placement (§B.8a),
+      Gramian-based placement vs participation-factor placement comparison,
+      LQR–Kalman duality in multi-machine context
 
 ---
 

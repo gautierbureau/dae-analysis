@@ -492,6 +492,155 @@ function BifurcationPanel6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN  (no PSS / tuned PSS / over-gain PSS)
+// ═══════════════════════════════════════════════════════════════════
+function TimeDomain6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const [tEnd,setTEnd]=useState(15);
+  const traces=useMemo(()=>simulatePssCompare(params,sys,tEnd),
+    [params.H,params.D,params.Ka,params.Te,params.Ks,params.Tw,params.T1,params.T2,params.T3,params.T4,params.Pm,tEnd]);
+
+  const W=680, H=155, ml=54, mr=20, mt=14, mb=28, pw=W-ml-mr, ph=H-mt-mb;
+  const colors=[K.muted,K.green,K.red];
+  const labels=["No PSS (Ks=0)",`Tuned PSS (Ks=${params.Ks})`,`Over-gain (Ks=${(params.Ks*3).toFixed(1)})`];
+
+  const all=(key)=>traces.flatMap(t=>t.data.map(d=>d[key])).filter(isFinite);
+  const dMin=Math.min(...all("delta"))-2, dMax=Math.max(...all("delta"))+2;
+  const vMin=Math.min(...all("Vt"))-0.05, vMax=Math.max(...all("Vt"))+0.05;
+  const pxt=v=>ml+lin(v,0,tEnd,0,pw);
+
+  const makeSvg=(yKey,yLab,yMn,yMx,refVal)=>{
+    const py=v=>mt+lin(v,yMx,yMn,0,ph);
+    return (
+      <svg width={W} height={H} style={{background:K.grid,borderRadius:6,marginBottom:8}}>
+        {refVal!==undefined&&<line x1={ml} y1={py(refVal)} x2={W-mr} y2={py(refVal)} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>}
+        {traces.map(({Ks,data},i)=>(
+          <path key={Ks} d={svgPath(data,p=>pxt(p.t),p=>py(p[yKey]))}
+            fill="none" stroke={colors[i]} strokeWidth={i===1?2:1.5} opacity={i===1?1:0.65}/>
+        ))}
+        <text x={ml-6} y={H/2} textAnchor="middle" fill={K.muted} fontSize={10}
+          transform={`rotate(-90,${ml-6},${H/2})`}>{yLab}</text>
+        <text x={W/2} y={H-3} textAnchor="middle" fill={K.muted} fontSize={9}>Time [s]</text>
+        {[yMn,(yMn+yMx)/2,yMx].map((v,i)=>(
+          <text key={i} x={ml-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f1(v)}</text>
+        ))}
+      </svg>
+    );
+  };
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:4}}>
+      <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:6}}>
+        <span style={{color:K.muted,fontSize:11}}>Duration:</span>
+        <input type="range" min={5} max={30} step={5} value={tEnd}
+          onChange={e=>setTEnd(+e.target.value)} style={{accentColor:K.teal}}/>
+        <span style={{color:K.teal,fontSize:11}}>{tEnd} s</span>
+        <span style={{color:K.text,fontSize:11,marginLeft:12}}>Initial: Δδ = 0.1 rad</span>
+      </div>
+      <div style={{display:"flex",gap:16,marginBottom:6}}>
+        {labels.map((l,i)=><span key={l} style={{color:colors[i],fontSize:11}}>— {l}</span>)}
+      </div>
+      {makeSvg("delta","δ [°]",dMin,dMax,sys.delta0*180/Math.PI)}
+      {makeSvg("Vt","Vt [p.u.]",vMin,vMax,sys.Vt0)}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BODE PANEL  (frequency response + PSS phase-lead overlay)
+// ═══════════════════════════════════════════════════════════════════
+function BodePanel6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const freqResp=useMemo(()=>frequencyResponse6(sys,params),[sys.A,params.Ka,params.Te]);
+
+  const W=680, Hm=180, Hp=150, ml=60, mr=20, mt=14, mb=28, pw=W-ml-mr;
+  if(!freqResp.length) return null;
+
+  const dbs=freqResp.map(f=>f.magDb).filter(isFinite);
+  const phases=freqResp.map(f=>f.phase).filter(isFinite);
+  const dbMin=Math.min(...dbs)-5, dbMax=Math.max(...dbs)+5;
+  const phMin=Math.min(...phases)-5, phMax=Math.max(...phases)+5;
+
+  const logX=v=>ml+lin(Math.log10(v),Math.log10(freqResp[0].omega),Math.log10(freqResp[freqResp.length-1].omega),0,pw);
+  const pyM=v=>mt+lin(v,dbMax,dbMin,0,Hm-mt-mb);
+  const pyP=v=>mt+lin(v,phMax,phMin,0,Hp-mt-mb);
+
+  const magPath=svgPath(freqResp,f=>logX(f.omega),f=>pyM(f.magDb));
+  const phasePath=svgPath(freqResp,f=>logX(f.omega),f=>pyP(f.phase));
+  const freqTicks=[0.1,0.3,1,3,10,30,100].filter(f=>f>=freqResp[0].omega&&f<=freqResp[freqResp.length-1].omega);
+
+  // PSS phase advance overlay (as dashed line on phase plot)
+  const pssPhaseData=freqResp.map(({omega})=>({omega,phase:pssPhaseAt(params,omega)}));
+  const phMinPss=Math.min(...pssPhaseData.map(p=>p.phase));
+  const phMaxPss=Math.max(...pssPhaseData.map(p=>p.phase));
+  // Normalise PSS phase to same axis range for overlay
+  const pssPath=svgPath(pssPhaseData,p=>logX(p.omega),p=>pyP(Math.max(phMin,Math.min(phMax,p.phase))));
+
+  // Mark EM natural frequency
+  const omegaEm=sys.omega_n;
+  const gcIdx=freqResp.findIndex((f,i)=>i>0&&freqResp[i-1].magDb>0&&f.magDb<=0);
+  const gcFreq=gcIdx>0?freqResp[gcIdx].omega:null;
+  const pmIdx=freqResp.findIndex((f,i)=>i>0&&freqResp[i-1].phase>-180&&f.phase<=-180);
+  const pmFreq=pmIdx>0?freqResp[pmIdx].omega:null;
+  const gainMargin=pmFreq?-freqResp[pmIdx].magDb:null;
+  const phaseMargin=gcFreq?(freqResp[gcIdx].phase+180):null;
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+        {gainMargin!==null&&<div style={{background:K.card,borderRadius:6,padding:"5px 12px",fontSize:12}}>
+          <span style={{color:K.muted}}>Gain margin: </span>
+          <span style={{color:gainMargin>6?K.green:K.red,fontWeight:600}}>{f1(gainMargin)} dB</span>
+        </div>}
+        {phaseMargin!==null&&<div style={{background:K.card,borderRadius:6,padding:"5px 12px",fontSize:12}}>
+          <span style={{color:K.muted}}>Phase margin: </span>
+          <span style={{color:phaseMargin>30?K.green:K.red,fontWeight:600}}>{f1(phaseMargin)}°</span>
+        </div>}
+        <div style={{background:K.card,borderRadius:6,padding:"5px 12px",fontSize:12}}>
+          <span style={{color:K.muted}}>PSS lead @ ωem ({f2(omegaEm)} rad/s): </span>
+          <span style={{color:K.teal,fontWeight:600}}>{f1(sys.phaseAdvance)}°</span>
+        </div>
+      </div>
+      {/* Magnitude */}
+      <svg width={W} height={Hm} style={{background:K.grid,borderRadius:6}}>
+        <line x1={ml} y1={pyM(0)} x2={W-mr} y2={pyM(0)} stroke={K.green} strokeWidth={1} strokeDasharray="4,3" opacity={0.5}/>
+        {gcFreq&&<line x1={logX(gcFreq)} y1={mt} x2={logX(gcFreq)} y2={Hm-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>}
+        {omegaEm>0&&<line x1={logX(Math.max(omegaEm,freqResp[0].omega))} y1={mt} x2={logX(Math.max(omegaEm,freqResp[0].omega))} y2={Hm-mb} stroke={K.blue} strokeWidth={1} strokeDasharray="3,3" opacity={0.6}/>}
+        <path d={magPath} fill="none" stroke={K.blue} strokeWidth={2}/>
+        {freqTicks.map(f=><line key={f} x1={logX(f)} y1={Hm-mb} x2={logX(f)} y2={Hm-mb+4} stroke={K.muted} strokeWidth={1}/>)}
+        <text x={W-mr} y={mt-3} textAnchor="end" fill={K.muted} fontSize={9}>|H| dB</text>
+        {[-40,-20,0,20,40].filter(v=>v>=dbMin&&v<=dbMax).map(v=>(
+          <text key={v} x={ml-4} y={pyM(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>
+        ))}
+      </svg>
+      {/* Phase + PSS lead */}
+      <svg width={W} height={Hp} style={{background:K.grid,borderRadius:6}}>
+        <line x1={ml} y1={pyP(-180)} x2={W-mr} y2={pyP(-180)} stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.5}/>
+        {omegaEm>0&&<line x1={logX(Math.max(omegaEm,freqResp[0].omega))} y1={mt} x2={logX(Math.max(omegaEm,freqResp[0].omega))} y2={Hp-mb} stroke={K.blue} strokeWidth={1} strokeDasharray="3,3" opacity={0.6}/>}
+        <path d={phasePath} fill="none" stroke={K.amber} strokeWidth={2}/>
+        <path d={pssPath} fill="none" stroke={K.teal} strokeWidth={1.5} strokeDasharray="6,3"/>
+        {freqTicks.map(f=>(
+          <g key={f}>
+            <line x1={logX(f)} y1={Hp-mb} x2={logX(f)} y2={Hp-mb+4} stroke={K.muted} strokeWidth={1}/>
+            <text x={logX(f)} y={Hp-3} textAnchor="middle" fill={K.muted} fontSize={9}>{f<1?f:Math.round(f)}</text>
+          </g>
+        ))}
+        <text x={W/2} y={Hp-1} textAnchor="middle" fill={K.muted} fontSize={9}>ω [rad/s]</text>
+        <text x={W-mr} y={mt-3} textAnchor="end" fill={K.muted} fontSize={9}>Phase [°]</text>
+        {[-270,-180,-90,0].filter(v=>v>=phMin&&v<=phMax).map(v=>(
+          <text key={v} x={ml-4} y={pyP(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>
+        ))}
+      </svg>
+      <div style={{display:"flex",gap:12,fontSize:11}}>
+        <span style={{color:K.amber}}>— System phase (H_Vt/Efd)</span>
+        <span style={{color:K.teal}}>– – PSS phase advance</span>
+        <span style={{color:K.blue}}>| ωem</span>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch6() {

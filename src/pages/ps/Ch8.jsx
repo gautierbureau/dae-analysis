@@ -206,4 +206,152 @@ function simulate8(p, sys, perturbMachine=1, perturbAmp=0.1, tEnd=20, dt=0.01) {
   return records;
 }
 
-// === COMPONENTS BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  POLE MAP
+// ═══════════════════════════════════════════════════════════════════
+function PoleMap8({ sys, params }) {
+  const { allRoots, ia, zeta_ia, freq_ia, omega_ia } = sys;
+  // Sweep Xtie for locus overlay
+  const locus = useMemo(()=>{
+    const pts=[];
+    for(let xt=0.2; xt<=3.0; xt+=0.05){
+      const s=computeTwoMachine({...params,Xtie:xt});
+      if(s) pts.push({Xtie:xt,re:s.ia.re,im:s.ia.im});
+    }
+    return pts;
+  },[params.H1,params.H2,params.D1,params.D2,params.Ptie]);
+
+  const W=580, H=360, ml=60, mr=20, mt=20, mb=36;
+  const reArr=allRoots.map(r=>r.re).filter(isFinite);
+  const imArr=allRoots.map(r=>Math.abs(r.im)).filter(isFinite);
+  const reMin=Math.min(...reArr,locus.map(p=>p.re).flat())-0.2;
+  const reMax=0.3;
+  const imMax=Math.max(...imArr,...locus.map(p=>Math.abs(p.im)))+0.5;
+  const px=v=>ml+lin(v,reMin,reMax,0,W-ml-mr);
+  const py=v=>mt+lin(v,imMax,-imMax,0,H-mt-mb);
+  const LABELS=[
+    {r:ia, col:K.orange, name:"Inter-area"},
+    {r:{re:ia.re,im:-ia.im}, col:K.orange, name:"Inter-area*"},
+    {r:allRoots.find(r=>Math.abs(r.im)<0.05&&r.re<-0.05)||{re:-0.2,im:0}, col:K.blue, name:"COI (damped)"},
+    {r:{re:0,im:0}, col:K.muted, name:"COI (neutral)"},
+  ];
+  const locusSweep = svgPath(locus.filter(p=>p.im>0), p=>px(p.re), p=>py(p.im));
+  const locusSweepMir = svgPath(locus.filter(p=>p.im>0), p=>px(p.re), p=>py(-p.im));
+
+  return (
+    <div style={{padding:12,display:"flex",gap:12}}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{flex:1,display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={W-ml-mr} height={H-mt-mb} fill={K.bg} opacity={0.5}/>
+        <line x1={px(0)} y1={mt} x2={px(0)} y2={H-mb} stroke={K.border} strokeWidth={1}/>
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        {/* Xtie locus */}
+        <path d={locusSweep} fill="none" stroke={K.blue} strokeWidth={1.5} strokeDasharray="4,3" opacity={0.6}/>
+        <path d={locusSweepMir} fill="none" stroke={K.blue} strokeWidth={1.5} strokeDasharray="4,3" opacity={0.6}/>
+        {/* Eigenvalue markers */}
+        {LABELS.map(({r,col,name})=>(
+          <g key={name}>
+            <line x1={px(r.re)-6} y1={py(r.im)} x2={px(r.re)+6} y2={py(r.im)} stroke={col} strokeWidth={2.5}/>
+            <line x1={px(r.re)} y1={py(r.im)-6} x2={px(r.re)} y2={py(r.im)+6} stroke={col} strokeWidth={2.5}/>
+          </g>
+        ))}
+        {/* Labels */}
+        <text x={px(ia.re)+8} y={py(ia.im)-4} fill={K.orange} fontSize={10}>Inter-area mode</text>
+        <text x={px(0)+5} y={py(0)-8} fill={K.muted} fontSize={9}>COI (neutral)</text>
+        <text x={ml-4} y={py(0)+4} textAnchor="end" fill={K.muted} fontSize={9}>0</text>
+        <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={9}>Real part σ [rad/s]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={9} transform={`rotate(-90,12,${H/2})`}>Imag ω [rad/s]</text>
+        <text x={W-mr-4} y={mt+14} textAnchor="end" fill={K.blue} fontSize={9} opacity={0.8}>← Xtie sweep</text>
+      </svg>
+      <div style={{width:200,display:"flex",flexDirection:"column",gap:6}}>
+        {[
+          {label:"Inter-area ωn",  val:`${f2(omega_ia)} rad/s`, col:K.orange},
+          {label:"Inter-area fn",  val:`${f2(freq_ia)} Hz`,     col:K.orange},
+          {label:"Inter-area ζ",   val:f3(zeta_ia),             col:zeta_ia>0.05?K.green:K.red},
+          {label:"σ (decay rate)", val:`${f3(ia.re)} s⁻¹`,      col:K.blue},
+        ].map(({label,val,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+          </div>
+        ))}
+        <div style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+          4 eigenvalues: 1 complex pair (inter-area), 1 negative real (COI damped), 1 zero (COI neutral — angle reference drift).
+        </div>
+        {allRoots.map((r,i)=>(
+          <div key={i} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"4px 8px",fontSize:10,fontFamily:"monospace"}}>
+            <span style={{color:K.muted}}>λ{i+1}: </span>
+            <span style={{color:Math.abs(r.im)<0.01?K.blue:K.orange}}>{f3(r.re)}{r.im>=0?"+":""}{f3(r.im)}j</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN
+// ═══════════════════════════════════════════════════════════════════
+function TimeDomain8({ sys, params }) {
+  const [tEnd, setTEnd] = useState(20);
+  const data = useMemo(()=>simulate8(params,sys,1,0.1,tEnd),
+    [params.H1,params.H2,params.D1,params.D2,params.Xtie,params.Ptie,tEnd]);
+  const W=680, H=130, ml=50, mr=16, mt=10, mb=22, pw=W-ml-mr, ph=H-mt-mb;
+  const tMax=tEnd;
+  const px=t=>ml+lin(t,0,tMax,0,pw);
+
+  function SubPlot({ yFn, yLabel, col1, col2, label1, label2, eq1, eq2 }) {
+    const allY=[...data].map(yFn).filter(isFinite);
+    const yMin=Math.min(...allY), yMax=Math.max(...allY);
+    const pad=(yMax-yMin)*0.15||0.05;
+    const py=v=>mt+lin(v,yMax+pad,yMin-pad,0,ph);
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4,marginBottom:2}}>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.bg} opacity={0.5}/>
+        <line x1={ml} y1={py(eq1)} x2={ml+pw} y2={py(eq1)} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        {eq2!==undefined&&<line x1={ml} y1={py(eq2)} x2={ml+pw} y2={py(eq2)} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>}
+        <path d={svgPath(data,d=>px(d.t),d=>py(yFn(d)))} fill="none" stroke={col1} strokeWidth={2}/>
+        <text x={ml-4} y={py(yMin-pad)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(yMin)}</text>
+        <text x={ml-4} y={py(yMax+pad)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f2(yMax)}</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={col1} fontSize={9} transform={`rotate(-90,12,${H/2})`}>{yLabel}</text>
+        <text x={ml+4} y={mt+10} fill={col1} fontSize={9}>{label1}</text>
+      </svg>
+    );
+  }
+
+  const d0_1=sys.delta1_0*180/Math.PI, d0_2=sys.delta2_0*180/Math.PI;
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>Two-Machine Time Response (Machine 1 perturbed)</span>
+        <span style={{color:K.muted,fontSize:11}}>
+          Duration: <input type="range" min={5} max={60} step={5} value={tEnd}
+            onChange={e=>setTEnd(+e.target.value)}
+            style={{verticalAlign:"middle",accentColor:K.green,width:80}}/> {tEnd}s
+        </span>
+      </div>
+      <SubPlot yFn={d=>d.delta1*180/Math.PI} yLabel="δ₁ [°]" col1={K.blue}   label1="Machine 1" eq1={d0_1}/>
+      <SubPlot yFn={d=>d.delta2*180/Math.PI} yLabel="δ₂ [°]" col1={K.orange} label1="Machine 2" eq1={d0_2}/>
+      <SubPlot yFn={d=>d.delta12*180/Math.PI} yLabel="δ₁₂ [°]" col1={K.green} label1="Inter-area δ₁₂" eq1={(d0_1-d0_2)}/>
+      <svg viewBox={`0 0 ${W} 20`} style={{width:"100%",display:"block"}}>
+        {[0,5,10,15,20,30,40,60].filter(t=>t<=tEnd).map(t=>(
+          <text key={t} x={px(t)} y={14} textAnchor="middle" fill={K.muted} fontSize={9}>{t}</text>
+        ))}
+        <text x={W/2} y={18} textAnchor="middle" fill={K.muted} fontSize={9}>Time [s]</text>
+      </svg>
+      <div style={{marginTop:6,display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6}}>
+        {[
+          {label:"Inter-area fn", val:`${f2(sys.freq_ia)} Hz`, col:K.orange},
+          {label:"Inter-area ζ",  val:f3(sys.zeta_ia),        col:sys.zeta_ia>0.05?K.green:K.red},
+          {label:"δ₁₂ eq.",      val:`${f1((d0_1-d0_2))}°`,  col:K.green},
+        ].map(({label,val,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// === COMPONENTS APPENDED BELOW ===

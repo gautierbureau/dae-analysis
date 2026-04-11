@@ -23,6 +23,100 @@ Each phase delivers:
 
 ---
 
+## Appendix A — DAE Formulation & BDF1-Newton Solver (Didactic)
+
+**Goal:** Show, on the simplest possible model, how a power system ODE
+can be reformulated as a semi-explicit index-1 DAE and solved with the
+Backward Differentiation Formula of order 1 (BDF1 = implicit Euler)
+combined with Newton iteration at each step.
+
+**Why this matters:**
+In higher-order models (3rd order and above) and multi-machine networks,
+the algebraic constraints (stator equations, network equations, controller
+outputs) cannot be substituted analytically.  The system is then a true
+DAE that requires an implicit integrator.  BDF is the industry standard
+(used by PSS/E, DIgSILENT PowerFactory, and scipy's `solve_ivp(method='BDF')`).
+This appendix builds the foundations from scratch, then Phases 3–8 apply
+the lessons by switching to `scipy.integrate.solve_ivp(method='Radau')`.
+
+**Note on BDF1 vs higher-order BDF:**
+BDF1 (implicit Euler, first-order accurate) is used here **for teaching**,
+not for production accuracy.  For Phases 3–8, `scipy.solve_ivp` with
+`method='Radau'` (implicit RK, variable-order) or `method='BDF'`
+(variable-order BDF up to order 5) is recommended; see the "Integrator
+choice" analysis in the repo discussion.
+
+### DAE Formulation (SMIB Classical, Pe as algebraic variable)
+
+```
+Differential:  dδ/dt  = Δω                                   (1)
+Differential:  dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)         (2)
+Algebraic:     0      = Pe − (E′·V/Xs)·sin(δ)                 (3)
+```
+
+State vector: **x = [δ, Δω, Pe]ᵀ** — 2 differential + 1 algebraic
+
+Mass matrix:  **M_dae = diag(1, 1, 0)**  (zeros mark algebraic rows)
+
+### BDF1 discretisation (one step n → n+1)
+
+Solve **F(x_{n+1}) = 0** for unknown x_{n+1}:
+
+```
+F₁ = (δ − δₙ)/h − Δω                                       = 0
+F₂ = (Δω − Δωₙ)/h − (ωs/2H)·(Pm − Pe − D·Δω/ωs)           = 0
+F₃ = Pe − (E′V/Xs_eff)·sin(δ)                               = 0
+```
+
+Analytical Jacobian **J = ∂F/∂x_{n+1}**:
+
+```
+J = [ 1/h,                         −1,               0      ]
+    [ 0,          1/h + D/(2H),     ωs/(2H)                  ]
+    [ −(E′V/Xs_eff)·cos(δ),          0,               1      ]
+```
+
+Newton iteration (solves F = 0 at each step):
+
+```
+x⁽⁰⁾ = xₙ                    (initial guess = previous step)
+x⁽ᵏ⁺¹⁾ = x⁽ᵏ⁾ − J(x⁽ᵏ⁾)⁻¹ · F(x⁽ᵏ⁾)
+Stop when ‖F‖₂ < 10⁻¹⁰
+```
+
+Convergence: typically **2–3 Newton iterations** per step for this
+well-conditioned index-1 problem.
+
+### A-stability: why BDF1 can use larger step sizes than RK4
+
+With default SMIB parameters the A matrix eigenvalues are
+**λ ≈ −0.52** and **λ ≈ −62.3 rad/s** (both real, overdamped).
+RK4 stability limit for the fast mode: **h ≤ 2.785/62.3 ≈ 0.045 s**.
+BDF1 is **A-stable** — stable for all h > 0 at the cost of first-order
+accuracy.  The script demonstrates this with h = 0.8·h_max (both stable)
+and h = 1.2·h_max (RK4 diverges, BDF1 remains bounded).
+
+### Tasks
+
+#### Python
+- [x] `ps_smib_dae_bdf1.py` — standalone didactic script:
+      - Self-contained (no imports from other ps_*.py scripts)
+      - DAE residual F and analytical Jacobian J
+      - Newton iteration from scratch (no scipy.optimize)
+      - BDF1 simulator returning [δ, Δω, Pe] including the algebraic Pe
+      - Four comparison figures:
+          1. DAE-BDF1 vs ODE-RK4 vs Linearised (perturbation + fault)
+          2. Algebraic Pe(t): explicit from DAE vs post-computed from ODE
+          3. Newton convergence: iterations/step + residual decay
+          4. Stability demo: BDF1 stable vs RK4 diverging at h > h_max
+
+#### React
+- [ ] Theory tab of Chapter 1 — add a "DAE vs ODE formulation" subsection
+      explaining why Pe is kept explicit in the DAE form and what the
+      mass matrix looks like
+
+---
+
 ## UI Framework — NonlinearSystem-inspired tab structure
 
 Every React chapter follows the same tab architecture as

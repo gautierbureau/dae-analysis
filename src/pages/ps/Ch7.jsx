@@ -671,4 +671,111 @@ function TheoryPanel7({ sys }) {
   );
 }
 
-// === CH7 MAIN EXPORT BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  CH7 MAIN COMPONENT
+// ═══════════════════════════════════════════════════════════════════
+export default function Ch7() {
+  const [params, setParams] = useState(DEFAULTS7);
+  const [activeTab, setTab] = useState("bode7");
+  const sys = useMemo(() => computeForced7(params), [
+    params.H, params.D, params.Xs, params.E_prime, params.V, params.Pm, params.f0,
+    params.Af, params.Omega_f,
+  ]);
+  const setP = (k, v) => setParams(p => ({ ...p, [k]: v }));
+  const ACCENT = K.purple;
+
+  const badge = (label, val, col) => (
+    <div key={label} style={{ background:K.card, border:`1px solid ${K.border}`,
+      borderRadius:4, padding:"2px 10px", fontSize:11, display:"inline-flex",
+      gap:6, alignItems:"center" }}>
+      <span style={{color:K.muted}}>{label}</span>
+      <span style={{color:col,fontWeight:600}}>{val}</span>
+    </div>
+  );
+
+  return (
+    <div style={{ background:K.bg, color:K.text, fontFamily:"monospace",
+      minHeight:"100vh", padding:16 }}>
+      {/* HEADER */}
+      <div style={{ background:K.surf, border:`1px solid ${K.border}`,
+        borderRadius:6, padding:"10px 16px", marginBottom:12 }}>
+        <div style={{color:K.muted,fontSize:11}}>Power Systems · Chapter 7</div>
+        <div style={{color:K.white,fontSize:16,fontWeight:700,marginBottom:6}}>
+          SMIB — Forced Oscillations
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {sys ? <>
+            {badge("ωn", `${f2(sys.freq_Hz)} Hz`, K.amber)}
+            {badge("ζ",  sys.zeta<2?f3(sys.zeta):"≫1", sys.zeta>0.05?K.green:K.orange)}
+            {badge("Q",  f2(sys.Q), K.purple)}
+            {badge("H₂", `${f2(sys.H2norm)} rad/s`, K.teal)}
+            {badge("|Δω_ss|", `${f3(sys.peak_omega)} rad/s`, K.blue)}
+            <div style={{background:K.green+"22",border:`1px solid ${K.green}`,
+              borderRadius:4,padding:"2px 10px",fontSize:11,color:K.green,fontWeight:600}}>
+              STABLE
+            </div>
+          </> : (
+            <div style={{color:K.red,fontWeight:600,fontSize:12}}>
+              NO EQUILIBRIUM (Pm ≥ Pmax)
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* SLIDERS */}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(6,1fr)",
+        gap:8, marginBottom:12 }}>
+        {PARAMS7.map(({ k, label, desc, min, max, step, col }) => (
+          <div key={k} style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:6, padding:"8px 10px" }}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+              <span style={{color:col,fontWeight:700,fontSize:13}}>{label}</span>
+              <span style={{color:K.text,fontSize:12}}>{f2(params[k])}</span>
+            </div>
+            <input type="range" min={min} max={max} step={step}
+              value={params[k]} onChange={e=>setP(k,+e.target.value)}
+              style={{width:"100%",accentColor:col}}/>
+            <div style={{color:K.muted,fontSize:9,marginTop:2}}>{desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* TAB BAR */}
+      <div style={{ display:"flex", gap:4, marginBottom:12, flexWrap:"wrap" }}>
+        {TABS7.map(({ id, label, glyph }) => {
+          const active = activeTab === id;
+          return (
+            <button key={id} onClick={() => setTab(id)} style={{
+              background: active ? K.surf : "transparent",
+              border: `1px solid ${active ? ACCENT : K.border}`,
+              color: active ? ACCENT : K.muted,
+              borderRadius:4, padding:"4px 14px", fontSize:11,
+              cursor:"pointer", fontFamily:"inherit",
+              borderBottom: active ? `2px solid ${ACCENT}` : `1px solid ${K.border}`,
+            }}>
+              {glyph} {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* CONTENT */}
+      <div style={{ background:K.surf, border:`1px solid ${K.border}`,
+        borderRadius:6, minHeight:400 }}>
+        {!sys ? (
+          <div style={{padding:24,color:K.red}}>
+            No equilibrium — reduce Pm below Pmax ({f2((sys?.Pmax||0))}).
+          </div>
+        ) : activeTab==="bode7"          ? <BodePanel7          sys={sys} params={params}/>
+          : activeTab==="time-domain7"   ? <TimeDomain7         sys={sys} params={params}/>
+          : activeTab==="phase-portrait7"? <PhasePortrait7       sys={sys} params={params}/>
+          : activeTab==="nyquist7"       ? <NyquistPanel7        sys={sys} params={params}/>
+          : activeTab==="bifurcation7"   ? <BifurcationPanel7    sys={sys} params={params}/>
+          : activeTab==="system7"        ? <SystemPanel7         sys={sys} params={params}/>
+          : activeTab==="theory7"        ? <TheoryPanel7         sys={sys} params={params}/>
+          : null
+        }
+      </div>
+    </div>
+  );
+}

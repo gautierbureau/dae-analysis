@@ -58,32 +58,31 @@ export function computeSmib3({ H, D, Xd, Xdp, Td0p, Xs, Efd, V, Pm, f0 }) {
   const M       = 2 * H / omega_s;
   const Xt      = Xdp + Xs;           // total transient reactance
 
-  // Equilibrium: solve Pe=Pm, dE'q/dt=0 simultaneously
-  // From dE'q/dt=0: E'q* = Efd + (Xd-X'd)·Id
-  // Pe = E'q·V/Xt·sin(δ)  and  Id = (E'q - V·cos(δ))/Xt
-  // Nonlinear system — iterate:  start guess from 2nd order sin(δ0)=Pm·Xt/V/E'q_init
-  let Eq = Efd; // initial guess
-  let delta = 0.3;
+  // Equilibrium: closed-form E'q(δ) from dE'q/dt=0, iterate on δ only.
+  // dE'q/dt=0 → E'q = Efd - (Xd-X'd)·Id  and  Id = (E'q - V·cos δ)/Xt
+  // Solving for E'q explicitly:
+  //   E'q·(Xt + Xd - X'd) = Efd·Xt + (Xd - X'd)·V·cos δ
+  //   E'q = (Efd·Xt + (Xd-X'd)·V·cos δ) / (Xt + Xd - X'd)
+  const denom = Xt + Xd - Xdp; // = Xs + Xd (always > 0)
+
+  // Good initial δ guess: use small-angle approx via E'q ≈ Efd·Xt/denom
+  let delta = Math.asin(Math.min(0.95, Pm * denom / (Efd * Xt * V + 0.01)));
   let converged = false;
-  for (let i = 0; i < 60; i++) {
-    const Id   = (Eq - V * Math.cos(delta)) / Xt;
-    const EqNew = Efd + (Xd - Xdp) * Id;
-    const Peq  = EqNew * V / Xt;
-    if (Peq < Pm + 1e-9) {
-      // Pm exceeds Pmax — no equilibrium
-      break;
-    }
-    const dNew = Math.asin(Math.min(1 - 1e-9, Pm / Peq));
-    if (Math.abs(EqNew - Eq) + Math.abs(dNew - delta) < 1e-10) {
-      Eq = EqNew; delta = dNew; converged = true; break;
-    }
-    Eq = 0.7 * Eq + 0.3 * EqNew;
-    delta = 0.7 * delta + 0.3 * dNew;
+  for (let i = 0; i < 80; i++) {
+    const EqEq  = (Efd * Xt + (Xd - Xdp) * V * Math.cos(delta)) / denom;
+    if (EqEq <= 0) break; // no solution for this branch
+    const Pmax_i = EqEq * V / Xt;
+    if (Pmax_i < Pm + 1e-9) break; // Pm too high
+    const dNew = Math.asin(Math.min(1 - 1e-9, Pm / Pmax_i));
+    if (Math.abs(dNew - delta) < 1e-10) { delta = dNew; converged = true; break; }
+    delta = 0.5 * delta + 0.5 * dNew;
   }
   if (!converged) return null;
 
   const delta0 = delta;
-  const Eq0    = Eq;
+  const Eq0    = (Efd * Xt + (Xd - Xdp) * V * Math.cos(delta0)) / denom;
+  if (Eq0 <= 0) return null;
+
   const Xt_val = Xt;
   const Id0    = (Eq0 - V * Math.cos(delta0)) / Xt_val;
   const Pmax   = Eq0 * V / Xt_val;

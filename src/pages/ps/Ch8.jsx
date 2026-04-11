@@ -159,4 +159,51 @@ function computeTwoMachine(p) {
   };
 }
 
-// === RK4 + SIMULATION BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  ODE + RK4 + SIMULATION
+// ═══════════════════════════════════════════════════════════════════
+function twoMachineOde(_t, x, p) {
+  const [delta1, domega1, delta2, domega2] = x;
+  const ws   = 2*Math.PI*p.f0;
+  const Pe12 = (p.E1*p.E2/p.Xtie)*Math.sin(delta1-delta2);
+  const dd1  = domega1;
+  const dw1  = (ws/(2*p.H1))*(p.Ptie  - Pe12 - p.D1*domega1/ws);
+  const dd2  = domega2;
+  const dw2  = (ws/(2*p.H2))*(-p.Ptie + Pe12 - p.D2*domega2/ws);
+  return [dd1, dw1, dd2, dw2];
+}
+
+function rk4Step8(f, t, x, dt, p) {
+  const add = (a,b,s) => a.map((v,i)=>v+s*b[i]);
+  const k1 = f(t,       x,             p);
+  const k2 = f(t+dt/2,  add(x,k1,dt/2),p);
+  const k3 = f(t+dt/2,  add(x,k2,dt/2),p);
+  const k4 = f(t+dt,    add(x,k3,dt),  p);
+  return x.map((v,i)=>v+dt/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]));
+}
+
+function simulate8(p, sys, perturbMachine=1, perturbAmp=0.1, tEnd=20, dt=0.01) {
+  // Perturb machine 1 or 2 angle
+  const x0 = [
+    sys.delta1_0 + (perturbMachine===1 ? perturbAmp : 0),
+    0,
+    sys.delta2_0 + (perturbMachine===2 ? perturbAmp : 0),
+    0,
+  ];
+  let x = [...x0];
+  const records = [];
+  const steps = Math.round(tEnd/dt);
+  for (let i=0; i<=steps; i++) {
+    if (i%3===0) records.push({
+      t: i*dt,
+      delta1: x[0], domega1: x[1],
+      delta2: x[2], domega2: x[3],
+      delta12: x[0]-x[2],
+      domega12: x[1]-x[3],
+    });
+    if (i<steps) x = rk4Step8(twoMachineOde, i*dt, x, dt, p);
+  }
+  return records;
+}
+
+// === COMPONENTS BELOW ===

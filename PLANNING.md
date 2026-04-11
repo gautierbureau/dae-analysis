@@ -701,23 +701,13 @@ Af = forcing amplitude
       resonance identification, forced vs free response comparison
 
 #### React (Chapter 7) — target: 7 tabs
-- [ ] **Phase Portrait tab** (◐) — show limit-cycle-like closed orbit
-      at resonance (forced, not autonomous); contrast with free decay
-- [ ] **Time Domain tab** (∿) — sinusoidal steady-state; toggle
-      forced vs free; Ωf slider updates in real time
-- [ ] **Bode tab** (〜) — |δ(jΩ)| and |Δω(jΩ)| frequency response;
-      resonance peak at ωn; Q-factor and 3 dB bandwidth annotation;
-      H₂ norm bar shows total RMS disturbance amplification (§B.7)
-- [ ] **Nyquist tab** (○) — Nyquist diagram of linearized SMIB TF;
-      H∞ norm = distance from −1 to curve (disturbance rejection margin)
-- [ ] **Bifurcation tab** (⊕) — Ωf as "bifurcation" parameter →
-      amplitude vs Ωf (resonance curve); sweep Af and D;
-      show waterbed: damping one frequency range amplifies another (§B.10)
-- [ ] **System tab** (Σ) — H₂ norm ‖TΔω/Pm‖₂ vs D and H;
-      Gramian Wc and Wo for the undamped resonance case
-- [ ] **Theory tab** (∂) — steady-state amplitude formula, Q-factor,
-      forced vs free response distinction, H₂/H∞ disturbance norms,
-      Bode sensitivity integral (waterbed) applied to power systems
+- [x] **Phase Portrait tab** (◐) — forced orbit vs free decay spiral
+- [x] **Time Domain tab** (∿) — forced vs free comparison; duration slider
+- [x] **Bode tab** (〜) — |H_ω(jΩ)| magnitude+phase; resonance, Q-factor, H₂ norm
+- [x] **Nyquist tab** (○) — H_δ(jΩ) Nyquist diagram; H∞ norm annotation
+- [x] **Bifurcation tab** (⊕) — resonance amplitude vs Ωf; multi-D waterbed curves
+- [x] **System tab** (Σ) — A matrix, Gramians Wc/Wo, H₂/H∞ norms, Hankel singular values
+- [x] **Theory tab** (∂) — forced response formula, Q-factor, waterbed, Bode sensitivity integral
 
 ---
 
@@ -843,10 +833,11 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–6 [x] · Phases 7–8 [ ]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–7 [x] · Phase 8 [ ]
   ps/Ch2.jsx                   Phase 2 (3rd order) [x]
   ps/Ch3.jsx                   Phase 3 (6th order) [x]
   ps/Ch4.jsx                   Phase 4 (TGOV1 Governor) [x]
   ps/Ch5.jsx                   Phase 5 (SEXS Exciter/AVR) [x]
   ps/Ch6.jsx                   Phase 6 (Lead-Lag PSS) [x]
+  ps/Ch7.jsx                   Phase 7 (Forced Oscillations) [x]
 ```

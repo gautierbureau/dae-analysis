@@ -493,18 +493,18 @@ Pe = E'q·Iq + (Xd − X'd)·Id·Iq  [or simplified Pe = (E'q·V/X'd)·sin(δ)]
       showing E'q dynamics
 
 #### React (Chapter 2) — target: 6 tabs
-- [ ] **Phase Portrait tab** (◐) — project onto (δ, Δω) plane;
+- [x] **Phase Portrait tab** (◐) — project onto (δ, Δω) plane;
       colour-code by E'q magnitude
-- [ ] **Time Domain tab** (∿) — show δ, Δω, E'q simultaneously;
+- [x] **Time Domain tab** (∿) — show δ, Δω, E'q simultaneously;
       compare with 2nd order (dashed) to reveal field time constant T'd0
-- [ ] **Pole Map tab** (×) — 3 eigenvalues: electromechanical pair +
+- [x] **Pole Map tab** (×) — 3 eigenvalues: electromechanical pair +
       new electrical (real) pole; slider to compare vs 2nd order
-- [ ] **Bifurcation tab** (⊕) — T'd0 and Xd−X'd as parameters;
+- [x] **Bifurcation tab** (⊕) — T'd0 and Xd−X'd as parameters;
       Efd as quasi-bifurcation parameter (constant Efd vs regulated)
-- [ ] **System tab** (Σ) — 3×3 A matrix display, mode participation;
+- [x] **System tab** (Σ) — 3×3 A matrix display, mode participation;
       controllability from Efd input (can AVR control all 3 modes?);
       observability from ΔVt output; eigenvalue sensitivity vs T'd0 (§B.9)
-- [ ] **Theory tab** (∂) — state-space derivation for 3rd order,
+- [x] **Theory tab** (∂) — state-space derivation for 3rd order,
       comparison table with 2nd order, residue of electrical mode in H_Vt/Efd
 
 ---
@@ -530,20 +530,20 @@ dE'd/dt  = (−E'd + (Xq − X'q)·Iq) / T'q0
       time-domain
 
 #### React (Chapter 3) — target: 6 tabs
-- [ ] **Phase Portrait tab** (◐) — projected onto (δ, Δω); sub-transient
+- [x] **Phase Portrait tab** (◐) — projected onto (δ, Δω); sub-transient
       "kink" visible in trajectory shortly after fault
-- [ ] **Time Domain tab** (∿) — all 6 states; toggle 2nd/3rd/6th order
+- [x] **Time Domain tab** (∿) — all 6 states; toggle 2nd/3rd/6th order
       overlays to show which modes are missed by simpler models
-- [ ] **Pole Map tab** (×) — all 6 eigenvalues colour-coded by mode type
+- [x] **Pole Map tab** (×) — all 6 eigenvalues colour-coded by mode type
       (electromechanical=blue, field=amber, sub-transient=red)
-- [ ] **Bifurcation tab** (⊕) — T''d0 and T''q0 as parameters;
+- [x] **Bifurcation tab** (⊕) — T''d0 and T''q0 as parameters;
       show sub-transient poles moving
-- [ ] **System tab** (Σ) — 6×6 A matrix (collapsed view), participation
+- [x] **System tab** (Σ) — 6×6 A matrix (collapsed view), participation
       factor heat-map (states × modes); Gramians Wc, Wo for the
       2-input (Pm, Efd), 2-output (Δω, ΔVt) system; Kalman decomposition
       showing which modes are nearly uncontrollable from Efd (sub-transient) (§B.7–B.8);
       minimal realization order: which modes survive model reduction?
-- [ ] **Theory tab** (∂) — full 6th order A matrix structure,
+- [x] **Theory tab** (∂) — full 6th order A matrix structure,
       comparison table across model orders, Gramian-based model reduction rationale
 
 ---
@@ -570,24 +570,24 @@ Tg = governor time constant
       eigenvalue shift vs Tg and R, time-domain frequency response
 
 #### React (Chapter 4) — target: 7 tabs
-- [ ] **Phase Portrait tab** (◐) — project onto (δ, Δω); show how
+- [x] **Phase Portrait tab** (◐) — project onto (δ, Δω); show how
       governor changes the equilibrium manifold
-- [ ] **Time Domain tab** (∿) — load step scenario; Pm, δ, Δω
+- [x] **Time Domain tab** (∿) — load step scenario; Pm, δ, Δω
       simultaneously; compare with/without governor
-- [ ] **Pole Map tab** (×) — 3 eigenvalues; slow mechanical mode
+- [x] **Pole Map tab** (×) — 3 eigenvalues; slow mechanical mode
       from governor visible
-- [ ] **Bifurcation tab** (⊕) — R and Tg as parameters; show
+- [x] **Bifurcation tab** (⊕) — R and Tg as parameters; show
       governor mode moving, droop effect on frequency deviation
-- [ ] **System tab** (Σ) — 3×3 A matrix, governor block diagram
+- [x] **System tab** (Σ) — 3×3 A matrix, governor block diagram
       as static SVG; Bode of H_Δω/Pm(jω); eigenvalue sensitivity bar chart
       (H, D, Xs, R, Tg); H₂ norm vs droop R (frequency quality index)
-- [ ] **Control tab** (⚙) — two sub-panels (see Appendix B):
+- [x] **Control tab** (⚙) — two sub-panels (see Appendix B):
       - **Pole Placement** (⊕): Ackermann on 3×3 system; place 3
         eigenvalues; show resulting damping ζ vs desired poles
       - **LQR** (◎): sliders for Q_δ, Q_Δω, Q_Pm, R_ΔPm; CARE solution
         displayed; show ζ improvement vs uncontrolled; Bryson's rule hint
-- [ ] **Theory tab** (∂) — governor state-space, TGOV1 equations,
-      droop interpretation, LQR duality note
+- [x] **Theory tab** (∂) — governor state-space, TGOV1 equations,
+      droop interpretation, interactive block diagram with block-to-ODE mapping
 
 ---
 
@@ -816,7 +816,7 @@ experience with progress tracking.
 #### React
 - [x] `PowerSystems.jsx` — page routing wired into App.jsx
 - [x] App.jsx: "Power Systems" nav entry + route + home card
-- [ ] Chapter selector — sidebar or top breadcrumb with chapter list
+- [x] Chapter selector — sidebar or top breadcrumb with chapter list
 - [ ] "Next" / "Previous" buttons between chapters
 - [ ] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
 - [ ] Equation rendering (MathJax or KaTeX) for theory panels
@@ -866,5 +866,8 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–8 [ ]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–4 [x] · Phases 5–8 [ ]
+  ps/Ch2.jsx                   Phase 2 (3rd order) [x]
+  ps/Ch3.jsx                   Phase 3 (6th order) [x]
+  ps/Ch4.jsx                   Phase 4 (TGOV1 Governor) [x]
 ```

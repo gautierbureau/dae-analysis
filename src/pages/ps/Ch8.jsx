@@ -558,4 +558,186 @@ function SystemPanel8({ sys }) {
   );
 }
 
-// === COMPONENTS APPENDED BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  CONTROL PANEL
+// ═══════════════════════════════════════════════════════════════════
+function ControlPanel8({ sys, params }) {
+  const [subPanel, setSubPanel] = useState("pp");
+  // For pole placement: target ζ slider
+  const [zetaTarget, setZetaTarget] = useState(0.1);
+  // For LQR: Q and R sliders
+  const [Qval, setQval] = useState(1.0);
+  const [Rval, setRval] = useState(1.0);
+
+  // Pole Placement: required additional damping
+  const { ia, a1, a2, b1, b2, omega_ia, zeta_ia } = sys;
+  // B1 (PSS on machine 1): [0, ws/(2H1), 0, 0] → in normalized form, gain = a1/Ks12 = ws/(2H1) = b1/D1*... let's use 1
+  // Effectiveness of machine k PSS on inter-area mode:
+  // eff_k = |<v_ia, B_k>| = |v_ia[1]| for machine 1 (Δω1 state) or |v_ia[3]| for machine 2
+  const iaVec = sys.modeShapes[0]; // eigenvector for inter-area mode
+  const eff1 = cmag(iaVec[1]); // participation of Δω1 in inter-area mode
+  const eff2 = cmag(iaVec[3]); // participation of Δω2 in inter-area mode
+  const totalEff = eff1+eff2||1;
+  // Required PSS gain for target ζ (residue method approximation):
+  const deltaZeta = Math.max(0, zetaTarget - zeta_ia);
+  const Kreq = deltaZeta>0 ? deltaZeta * 2 * omega_ia / (sys.a1) : 0;
+
+  // LQR simplified: for the 2nd-order inter-area mode, optimal gain
+  const omega_n_ia = omega_ia;
+  const Q_norm = Qval, R_norm = Rval;
+  const Klqr = Math.sqrt(Q_norm/R_norm);
+  const a_lqr = b1/2; // damping rate per unit gain (approximate)
+  const zeta_lqr = zeta_ia + Klqr*a_lqr/(2*omega_n_ia);
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:10,display:"flex",gap:6}}>
+        <button onClick={()=>setSubPanel("pp")} style={{
+          background:subPanel==="pp"?K.surf:"transparent",
+          border:`1px solid ${subPanel==="pp"?K.green:K.border}`,
+          color:subPanel==="pp"?K.green:K.muted,
+          borderRadius:4,padding:"4px 14px",fontSize:11,cursor:"pointer",fontFamily:"inherit",
+        }}>Pole Placement</button>
+        <button onClick={()=>setSubPanel("lqr")} style={{
+          background:subPanel==="lqr"?K.surf:"transparent",
+          border:`1px solid ${subPanel==="lqr"?K.green:K.border}`,
+          color:subPanel==="lqr"?K.green:K.muted,
+          borderRadius:4,padding:"4px 14px",fontSize:11,cursor:"pointer",fontFamily:"inherit",
+        }}>LQR</button>
+      </div>
+
+      {subPanel==="pp" && (
+        <div>
+          <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>Residue-Based PSS Placement</div>
+          <div style={{marginBottom:10,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{color:K.muted,fontSize:11}}>Target ζ_ia:</span>
+            <input type="range" min={0.02} max={0.5} step={0.01} value={zetaTarget}
+              onChange={e=>setZetaTarget(+e.target.value)}
+              style={{accentColor:K.green,width:140}}/>
+            <span style={{color:K.green,fontWeight:600,fontSize:12}}>{f2(zetaTarget)}</span>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+            {[
+              {label:"Current ζ_ia",     val:f3(zeta_ia),                    col:zeta_ia>0.05?K.green:K.red},
+              {label:"Target ζ_ia",      val:f3(zetaTarget),                  col:K.green},
+              {label:"Machine 1 authority (|v_Δω1|)", val:f2(eff1/totalEff*100)+"%", col:K.blue},
+              {label:"Machine 2 authority (|v_Δω2|)", val:f2(eff2/totalEff*100)+"%", col:K.orange},
+              {label:"Required gain Ks (approx.)",    val:f2(Kreq),                   col:K.amber},
+              {label:"Dominant machine",              val:eff1>=eff2?"Machine 1":"Machine 2",col:eff1>=eff2?K.blue:K.orange},
+            ].map(({label,val,col})=>(
+              <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+                <div style={{color:K.muted,fontSize:10}}>{label}</div>
+                <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:10,color:K.muted,lineHeight:1.6}}>
+            <strong style={{color:K.text}}>Residue method:</strong> The PSS effectiveness is proportional to
+            |ψ_ia · B_k|, the projection of the input vector onto the inter-area mode eigenvector.
+            For a symmetric system (H1=H2, D1=D2), both machines are equally effective. Asymmetric
+            inertia favours the lighter machine (higher |v_Δωk|).
+          </div>
+        </div>
+      )}
+
+      {subPanel==="lqr" && (
+        <div>
+          <div style={{color:K.text,fontSize:12,fontWeight:600,marginBottom:8}}>
+            LQR for Reduced Inter-Area Mode (2nd-order approximation)
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+            <div style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px"}}>
+              <div style={{color:K.muted,fontSize:10}}>Q weight (angle/speed penalty)</div>
+              <input type="range" min={0.1} max={10} step={0.1} value={Qval}
+                onChange={e=>setQval(+e.target.value)}
+                style={{width:"100%",accentColor:K.amber}}/>
+              <div style={{color:K.amber,fontSize:12,fontWeight:600}}>Q = {f1(Qval)}</div>
+            </div>
+            <div style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"6px 8px"}}>
+              <div style={{color:K.muted,fontSize:10}}>R weight (control effort)</div>
+              <input type="range" min={0.1} max={10} step={0.1} value={Rval}
+                onChange={e=>setRval(+e.target.value)}
+                style={{width:"100%",accentColor:K.teal}}/>
+              <div style={{color:K.teal,fontSize:12,fontWeight:600}}>R = {f1(Rval)}</div>
+            </div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+            {[
+              {label:"Klqr = √(Q/R)",    val:f3(Klqr),      col:K.green},
+              {label:"ζ_ia with LQR",    val:f3(Math.min(1,zeta_lqr)), col:zeta_lqr>0.05?K.green:K.red},
+              {label:"Bryson's rule",     val:"Q=1/δ²_max",   col:K.muted},
+            ].map(({label,val,col})=>(
+              <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+                <div style={{color:K.muted,fontSize:10}}>{label}</div>
+                <div style={{color:col,fontSize:12,fontWeight:600}}>{val}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:10,color:K.muted,lineHeight:1.6}}>
+            <strong style={{color:K.text}}>Separation principle:</strong> LQG = LQR + Kalman Filter.
+            With only local ω measurements, a wide-area KF estimates the full state [δ₁,Δω₁,δ₂,Δω₂]
+            from distributed PMU feeds. The LQR gain K and Kalman gain L are designed independently
+            (certainty equivalence), but require communication between areas.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  THEORY PANEL
+// ═══════════════════════════════════════════════════════════════════
+function TheoryPanel8({ sys }) {
+  const eqs = [
+    { label:"Machine 1 swing",    eq:"dΔω₁/dt = (ωs/2H₁)·(Ptie − Pe₁₂ − D₁·Δω₁/ωs)", col:K.blue },
+    { label:"Machine 2 swing",    eq:"dΔω₂/dt = (ωs/2H₂)·(−Ptie + Pe₁₂ − D₂·Δω₂/ωs)", col:K.orange },
+    { label:"Tie-line power",     eq:"Pe₁₂ = (E₁E₂/Xtie)·sin(δ₁−δ₂)", col:K.green },
+    { label:"Sync coeff.",        eq:"Ks₁₂ = (E₁E₂/Xtie)·cos(δ₁₂₀)", col:K.amber },
+    { label:"Inter-area ωn²",     eq:"ωn_ia² = Ks₁₂·ωs·(1/2H₁ + 1/2H₂)", col:K.orange },
+    { label:"Inter-area ζ",       eq:"ζ_ia = (D₁/2H₁ + D₂/2H₂)/(4·ωn_ia)", col:K.teal },
+    { label:"COI neutral",        eq:"λ₃ = 0  (absolute angle reference drift)", col:K.muted },
+    { label:"COI damped",         eq:"λ₄ = −(D₁/2H₁ + D₂/2H₂)/2", col:K.blue },
+  ];
+  const insights = [
+    { title:"Inter-area vs Local modes", text:"In a real multi-machine system, each area has its own local oscillation and areas swing against each other (inter-area). The inter-area mode has lower frequency (~0.1–0.5 Hz) than local modes (~0.7–2.5 Hz).", col:K.orange },
+    { title:"Mode shapes", text:"The inter-area right eigenvector has δ₁ and δ₂ in anti-phase (phase ≈ 180°). The COI mode has them in phase. This is the key distinction — mode shapes reveal the physical swinging pattern.", col:K.teal },
+    { title:"PSS placement via residues", text:"The PSS should be placed on the machine with the largest |v_Δωk| in the inter-area eigenvector. For symmetric networks, both machines are equally effective; asymmetric inertia favours the lighter machine.", col:K.blue },
+    { title:"Tie-line strength", text:"Increasing Xtie (weaker tie) lowers ωn_ia (slower oscillation) but doesn't improve damping. Damping requires a PSS or synchronous condensers. Disconnecting the tie-line makes ωn_ia → 0 (two isolated areas).", col:K.purple },
+    { title:"COI neutral eigenvalue", text:"λ=0 is always present — the absolute angle is a free variable without an external reference. Only RELATIVE angles are physically meaningful. This λ=0 does not indicate instability.", col:K.muted },
+    { title:"Wide-area control", text:"LQG with a wide-area KF can estimate all states from local PMU feeds and apply optimal inter-area damping even with a symmetric network (where local PSS alone cannot control inter-area mode).", col:K.green },
+  ];
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:10,color:K.text,fontSize:12,fontWeight:600}}>
+        Two-Machine System — Theory and Insights
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4,marginBottom:10}}>
+        {eqs.map(({label,eq,col})=>(
+          <div key={label} style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"5px 8px"}}>
+            <div style={{color:K.muted,fontSize:10}}>{label}</div>
+            <div style={{color:col,fontSize:11,fontFamily:"monospace"}}>{eq}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {insights.map(({title,text,col})=>(
+          <div key={title} style={{background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 10px"}}>
+            <div style={{color:col,fontSize:11,fontWeight:600,marginBottom:3}}>{title}</div>
+            <div style={{color:K.muted,fontSize:10,lineHeight:1.5}}>{text}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{marginTop:8,background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:10,color:K.muted,lineHeight:1.5}}>
+        <strong style={{color:K.text}}>Participation factors</strong> (Pki = ψki·φik):
+        For the inter-area mode of a symmetric 2-machine system, P = diag(¼,¼,¼,¼) —
+        all four states participate equally. For asymmetric systems, states of the lighter machine
+        (smaller H) have larger participation factors, confirming that lighter machines are more
+        sensitive to inter-area excitation.
+      </div>
+    </div>
+  );
+}
+
+// === CH8 MAIN EXPORT BELOW ===

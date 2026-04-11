@@ -669,6 +669,404 @@ function BodePanel5({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  SYSTEM PANEL  (A matrix + controllability/observability)
+// ═══════════════════════════════════════════════════════════════════
+function matMul4(A,B) {
+  return Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>
+    A[i].reduce((s,v,k)=>s+v*B[k][j],0)));
+}
+function matColVec4(A,b) { return A.map(r=>r.reduce((s,v,j)=>s+v*b[j],0)); }
+function det4(M) {
+  // Cofactor expansion along first row
+  const c=(r,rows,cols)=>{
+    if(rows.length===1) return M[rows[0]][cols[0]];
+    return cols.reduce((s,col,ci)=>{
+      const rr=rows.slice(1),cc=[...cols.slice(0,ci),...cols.slice(ci+1)];
+      return s+(ci%2===0?1:-1)*M[rows[0]][col]*c(r+1,rr,cc);
+    },0);
+  };
+  return c(0,[0,1,2,3],[0,1,2,3]);
+}
+function controllabilityMatrix4(A,b) {
+  // Wc = [b | Ab | A²b | A³b]
+  const cols=[b];
+  for(let k=1;k<4;k++) cols.push(matColVec4(A,cols[k-1]));
+  return Array.from({length:4},(_,i)=>cols.map(c=>c[i]));
+}
+function observabilityMatrix4(A,C) {
+  // Wo = [C; CA; CA²; CA³]
+  const rows=[C];
+  for(let k=1;k<4;k++) {
+    const prev=rows[k-1];
+    rows.push(A.map(row=>row.reduce((s,v,j)=>s+prev[j]*v,0)));
+  }
+  return rows;
+}
+function matRank4(M, tol=1e-8) {
+  const m=M.map(r=>[...r]);
+  let rank=0;
+  for(let col=0;col<4&&rank<4;col++) {
+    let pivot=rank;
+    for(let row=rank+1;row<4;row++) if(Math.abs(m[row][col])>Math.abs(m[pivot][col])) pivot=row;
+    [m[rank],m[pivot]]=[m[pivot],m[rank]];
+    if(Math.abs(m[rank][col])<tol) continue;
+    const piv=m[rank][col];
+    for(let row=0;row<4;row++) {
+      if(row===rank) continue;
+      const f=m[row][col]/piv;
+      for(let j=col;j<4;j++) m[row][j]-=f*m[rank][j];
+    }
+    rank++;
+  }
+  return rank;
+}
+
+function SystemPanel5({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const {A, roots, delta0, Eq0, Efd0, Vt0} = sys;
+  const stateLabels=["δ","Δω","E'q","Efd"];
+  // B input: Ka/Te at Efd row (index 3)
+  const B=[0,0,0,params.Ka/params.Te];
+  // Output C: numerical ∂Vt/∂x
+  const eps=1e-5;
+  const Vt0c=vterminal(sys.x0[0],sys.x0[2],params);
+  const C=Array.from({length:4},(_,j)=>{
+    const xp=[...sys.x0]; xp[j]+=eps;
+    return (vterminal(xp[0],xp[2],params)-Vt0c)/eps;
+  });
+  const Wc=controllabilityMatrix4(A,B);
+  const Wo=observabilityMatrix4(A,C);
+  const rankWc=matRank4(Wc);
+  const rankWo=matRank4(Wo);
+
+  const Cell=({v,hi})=>(
+    <td style={{border:`1px solid ${K.border}`,padding:"3px 8px",textAlign:"right",
+      background:hi?K.dim:K.surf,color:hi?K.orange:K.text,fontSize:11,fontFamily:"monospace"}}>
+      {typeof v==="number"?f3(v):v}
+    </td>
+  );
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:16}}>
+      {/* A matrix */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginBottom:6}}>4×4 State Matrix A (numerical Jacobian at equilibrium)</div>
+        <table style={{borderCollapse:"collapse"}}>
+          <thead><tr><td style={{width:28}}/>
+            {stateLabels.map(l=><th key={l} style={{color:K.muted,fontSize:10,padding:"2px 8px"}}>{l}</th>)}
+          </tr></thead>
+          <tbody>{A.map((row,i)=>(
+            <tr key={i}>
+              <td style={{color:K.muted,fontSize:10,paddingRight:6}}>{stateLabels[i]}</td>
+              {row.map((v,j)=><Cell key={j} v={v} hi={Math.abs(v)>0.5&&i!==j}/>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {/* Equilibrium */}
+      <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+        {[["δ₀",`${f1(delta0*180/Math.PI)}°`,K.blue],
+          ["E'q₀",f3(Eq0),K.amber],
+          ["Efd₀",f3(Efd0),K.purple],
+          ["Vt₀",f3(Vt0),K.green],
+          ["Vref",f3(sys.Vref),K.teal]
+        ].map(([l,v,c])=>(
+          <div key={l} style={{background:K.card,borderRadius:6,padding:"6px 14px",border:`1px solid ${K.border}`}}>
+            <div style={{color:K.muted,fontSize:10}}>{l}</div>
+            <div style={{color:c,fontSize:13,fontWeight:600}}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {/* Controllability / Observability */}
+      <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+        <div style={{background:K.card,borderRadius:6,padding:14,flex:1,minWidth:200}}>
+          <div style={{color:K.muted,fontSize:11,marginBottom:6}}>Controllability (B = Ka/Te at Efd)</div>
+          <div style={{color:rankWc===4?K.green:K.red,fontSize:13,fontWeight:600}}>
+            rank(Wc) = {rankWc}/4 — {rankWc===4?"FULLY CONTROLLABLE":"NOT CONTROLLABLE"}
+          </div>
+          <div style={{color:K.muted,fontSize:11,marginTop:4}}>
+            All four modes can be influenced by modifying Vref through the AVR.
+          </div>
+        </div>
+        <div style={{background:K.card,borderRadius:6,padding:14,flex:1,minWidth:200}}>
+          <div style={{color:K.muted,fontSize:11,marginBottom:6}}>Observability (output = Vt)</div>
+          <div style={{color:rankWo===4?K.green:K.amber,fontSize:13,fontWeight:600}}>
+            rank(Wo) = {rankWo}/4 — {rankWo===4?"FULLY OBSERVABLE":"PARTIALLY OBSERVABLE"}
+          </div>
+          <div style={{color:K.muted,fontSize:11,marginTop:4}}>
+            Terminal voltage Vt alone may not distinguish all four modes uniquely.
+          </div>
+        </div>
+      </div>
+      {/* Eigenvalue table */}
+      <div>
+        <div style={{color:K.muted,fontSize:11,marginBottom:6}}>Four Eigenvalues</div>
+        <table style={{borderCollapse:"collapse",width:"100%"}}>
+          <thead><tr>{["Mode","λ","|λ|","ζ or τ","Description"].map(h=>(
+            <th key={h} style={{color:K.muted,fontSize:10,padding:"3px 10px",textAlign:"left",borderBottom:`1px solid ${K.border}`}}>{h}</th>
+          ))}</tr></thead>
+          <tbody>{roots.map((r,i)=>{
+            const wn=Math.hypot(r.re,r.im);
+            const desc=i<2?"Electromechanical (EM) mode":i===2?"Field flux mode":"Exciter mode";
+            const cols=[K.blue,K.blue,K.amber,K.teal];
+            return (
+              <tr key={i}>
+                <td style={{color:cols[i],fontSize:11,padding:"4px 10px"}}>{i+1}</td>
+                <td style={{color:K.text,fontSize:11,padding:"4px 10px",fontFamily:"monospace"}}>
+                  {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+                </td>
+                <td style={{color:K.muted,fontSize:11,padding:"4px 10px"}}>{f3(wn)}</td>
+                <td style={{color:K.text,fontSize:11,padding:"4px 10px"}}>
+                  {r.im!==0?`ζ=${f3(-r.re/wn)}`:`τ=${f2(-1/r.re)}s`}
+                </td>
+                <td style={{color:K.muted,fontSize:11,padding:"4px 10px"}}>{desc}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  4×4 ACKERMANN  (pole placement)
+// ═══════════════════════════════════════════════════════════════════
+function inv4(M) {
+  const m=M.map((r,i)=>[...r,...Array.from({length:4},(_,j)=>i===j?1:0)]);
+  for(let col=0;col<4;col++){
+    let pivot=col;
+    for(let row=col+1;row<4;row++) if(Math.abs(m[row][col])>Math.abs(m[pivot][col])) pivot=row;
+    [m[col],m[pivot]]=[m[pivot],m[col]];
+    const piv=m[col][col];
+    if(Math.abs(piv)<1e-14) return null;
+    for(let j=0;j<8;j++) m[col][j]/=piv;
+    for(let row=0;row<4;row++){
+      if(row===col) continue;
+      const f=m[row][col];
+      for(let j=0;j<8;j++) m[row][j]-=f*m[col][j];
+    }
+  }
+  return m.map(r=>r.slice(4));
+}
+function charPolyEval4(A, poles) {
+  // Desired char poly: ∏(λ - p_i) = λ⁴ + d3λ³ + d2λ² + d1λ + d0
+  // Evaluate pd(A) = A⁴ + d3A³ + d2A² + d1A + d0I
+  const n=4;
+  // Compute coefficients from poles
+  let d=[1]; // monic
+  poles.forEach(p=>{
+    const nd=new Array(d.length+1).fill(0);
+    d.forEach((c,i)=>{ nd[i+1]+=c; nd[i]-=c*p; });
+    d=nd;
+  });
+  // d = [1, d3, d2, d1, d0]
+  const eye4=()=>Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0));
+  const add4=(A2,B2,s=1)=>A2.map((r,i)=>r.map((v,j)=>v+s*B2[i][j]));
+  let M=eye4(); let result=eye4().map(r=>r.map(v=>v*d[4])); // d0·I
+  let A2k=A.map(r=>[...r]); // A^1
+  for(let k=3;k>=1;k--){
+    result=add4(result,A2k,d[k]);
+    if(k>1) A2k=matMul4(A2k,A);
+  }
+  // A^4
+  A2k=matMul4(matMul4(A,A),matMul4(A,A));
+  result=add4(result,A2k,1);
+  return result;
+}
+function ackermann4(A, B, desiredPoles) {
+  // K = e4^T · Wc^{-1} · pd(A)
+  const Wc=controllabilityMatrix4(A,B);
+  const WcInv=inv4(Wc);
+  if(!WcInv) return null;
+  const pdA=charPolyEval4(A,desiredPoles);
+  // e4^T · WcInv · pdA: e4^T picks last row of WcInv
+  const lastRow=WcInv[3];
+  // K_i = lastRow · pdA[:,i]
+  return Array.from({length:4},(_,i)=>lastRow.reduce((s,v,j)=>s+v*pdA[j][i],0));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  4×4 LQR via Kleinman iteration
+// ═══════════════════════════════════════════════════════════════════
+function solveLyap4(A, Q) {
+  // Solve A^T P + P A = -Q  via 16×16 Kronecker
+  const n=4, n2=n*n;
+  const idx=(i,j)=>i*n+j;
+  const L=Array.from({length:n2},()=>new Array(n2+1).fill(0));
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++){
+    const r=idx(i,j);
+    for(let k=0;k<n;k++){
+      L[r][idx(k,j)]+=A[k][i]; // A^T ⊗ I
+      L[r][idx(i,k)]+=A[k][j]; // I ⊗ A  (transposed)
+    }
+    L[r][n2]=-Q[i][j];
+  }
+  // Gaussian elimination
+  for(let col=0;col<n2;col++){
+    let pivot=col;
+    for(let row=col+1;row<n2;row++) if(Math.abs(L[row][col])>Math.abs(L[pivot][col])) pivot=row;
+    [L[col],L[pivot]]=[L[pivot],L[col]];
+    const piv=L[col][col];
+    if(Math.abs(piv)<1e-14) continue;
+    for(let row=0;row<n2;row++){
+      if(row===col) continue;
+      const f=L[row][col]/piv;
+      for(let j=col;j<=n2;j++) L[row][j]-=f*L[col][j];
+    }
+  }
+  const p=Array.from({length:n2},(_,i)=>L[i][col2=>L[i][n2]/L[i][i]]);
+  // Build P matrix
+  const flat=Array.from({length:n2},(_,i)=>{
+    const piv=L[i][i];
+    return Math.abs(piv)<1e-14?0:L[i][n2]/piv;
+  });
+  return Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>flat[idx(i,j)]));
+}
+function solveCARE4(A, B, Q, Rsc, K0=null) {
+  // Kleinman iteration
+  let K=K0??Array(4).fill(0);
+  const Rscalar=Rsc||1;
+  for(let iter=0;iter<50;iter++){
+    const Acl=A.map((r,i)=>r.map((v,j)=>v-B[i]*(K[j]/Rscalar)));
+    // Qeff = Q + K^T R K / Rscalar  (with scalar R, B col-vector)
+    const Qeff=Q.map((r,i)=>r.map((v,j)=>v+K[i]*K[j]/Rscalar));
+    const P=solveLyap4(Acl,Qeff);
+    const Knew=Array.from({length:4},(_,i)=>P.reduce((s,row,j)=>s+row[i]*B[j],0)/Rscalar);
+    const err=Knew.reduce((s,v,i)=>s+Math.abs(v-K[i]),0);
+    K=Knew;
+    if(err<1e-10) break;
+  }
+  return K;
+}
+
+function ControlPanel5({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const [sub, setSub] = useState("pp");
+  const [poles, setPoles] = useState([-1.5,-2.0,-3.0,-4.0]);
+  const [Qw, setQw] = useState([1,1,1,1]);
+  const [Rw, setRw] = useState(1);
+
+  const B=[0,0,0,params.Ka/params.Te];
+  const {A, roots} = sys;
+
+  const ppResult = useMemo(()=>{
+    const K=ackermann4(A, B, poles);
+    if(!K) return null;
+    const Acl=A.map((r,i)=>r.map((v,j)=>v-B[i]*K[j]));
+    const rs=polyRoots4(charPoly4(Acl));
+    rs.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+    return {K, clRoots:rs, stable:rs.every(r=>r.re<0)};
+  },[A,B.join(),poles.join()]);
+
+  const lqrResult = useMemo(()=>{
+    const Q=Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>i===j?Qw[i]:0));
+    const K=solveCARE4(A, B, Q, Rw);
+    const Acl=A.map((r,i)=>r.map((v,j)=>v-B[i]*K[j]));
+    const rs=polyRoots4(charPoly4(Acl));
+    rs.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+    return {K, clRoots:rs, stable:rs.every(r=>r.re<0)};
+  },[A,B.join(),Qw.join(),Rw]);
+
+  const kRow=(Kv,lbl)=>Kv ? (
+    <div style={{fontFamily:"monospace",fontSize:11,color:K.text,marginTop:4}}>
+      {lbl}: [{Kv.map(v=>f3(v)).join(", ")}]
+    </div>
+  ) : <div style={{color:K.red,fontSize:11}}>Singular — choose different poles</div>;
+
+  const clRootList=(rs,stable)=>rs&&(
+    <div style={{marginTop:6}}>
+      <span style={{color:stable?K.green:K.red,fontSize:11,fontWeight:600}}>{stable?"STABLE":"UNSTABLE"}</span>
+      {rs.map((r,i)=>(
+        <div key={i} style={{color:K.muted,fontSize:11}}>
+          λ{i+1} = {f3(r.re)}{r.im!==0?`±j${f3(Math.abs(r.im))}`:""}
+          {Math.abs(r.im)>0.1?` (ζ=${f3(-r.re/Math.hypot(r.re,r.im))})`:` (τ=${f2(-1/r.re)}s)`}
+        </div>
+      ))}
+    </div>
+  );
+
+  const sliderStyle={accentColor:K.orange};
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:0,marginBottom:16,borderRadius:6,overflow:"hidden",border:`1px solid ${K.border}`,width:"fit-content"}}>
+        {[["pp","⊕ Pole Placement"],["lqr","◎ LQR"]].map(([id,lbl])=>(
+          <button key={id} onClick={()=>setSub(id)} style={{
+            padding:"7px 20px",border:"none",cursor:"pointer",fontSize:12,
+            background:sub===id?K.orange:K.surf,color:sub===id?K.bg:K.text}}>
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {sub==="pp" && (
+        <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+          <div style={{flex:1,minWidth:260}}>
+            <div style={{color:K.muted,fontSize:11,marginBottom:10}}>Desired Closed-Loop Poles</div>
+            {poles.map((p,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+                <span style={{color:K.muted,fontSize:11,width:30}}>λ{i+1}</span>
+                <input type="range" min={-8} max={-0.2} step={0.1} value={p} style={sliderStyle}
+                  onChange={e=>setPoles(prev=>prev.map((v,j)=>j===i?+e.target.value:v))}/>
+                <span style={{color:K.orange,fontSize:12,width:40}}>{f1(p)}</span>
+              </div>
+            ))}
+            {kRow(ppResult?.K, "K_ack")}
+            <div style={{color:K.muted,fontSize:11,marginTop:8}}>Closed-loop eigenvalues:</div>
+            {clRootList(ppResult?.clRoots, ppResult?.stable)}
+          </div>
+          <div style={{flex:1,minWidth:200,background:K.surf,borderRadius:6,padding:12}}>
+            <div style={{color:K.muted,fontSize:11,marginBottom:8}}>Open-loop eigenvalues:</div>
+            {clRootList(roots, sys.stable)}
+            <div style={{color:K.muted,fontSize:11,marginTop:12}}>
+              B = [0, 0, 0, Ka/Te]ᵀ — control enters through AVR voltage reference.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sub==="lqr" && (
+        <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+          <div style={{flex:1,minWidth:260}}>
+            <div style={{color:K.muted,fontSize:11,marginBottom:10}}>LQR Weights (Bryson's Rule)</div>
+            {["Q_δ","Q_Δω","Q_E'q","Q_Efd"].map((lbl,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+                <span style={{color:K.muted,fontSize:11,width:46}}>{lbl}</span>
+                <input type="range" min={0.1} max={20} step={0.1} value={Qw[i]} style={{...sliderStyle,accentColor:K.blue}}
+                  onChange={e=>setQw(prev=>prev.map((v,j)=>j===i?+e.target.value:v))}/>
+                <span style={{color:K.blue,fontSize:12,width:36}}>{f1(Qw[i])}</span>
+              </div>
+            ))}
+            <div style={{display:"flex",alignItems:"center",gap:10,marginTop:4}}>
+              <span style={{color:K.muted,fontSize:11,width:46}}>R</span>
+              <input type="range" min={0.1} max={20} step={0.1} value={Rw} style={{...sliderStyle,accentColor:K.teal}}
+                onChange={e=>setRw(+e.target.value)}/>
+              <span style={{color:K.teal,fontSize:12,width:36}}>{f1(Rw)}</span>
+            </div>
+            {kRow(lqrResult?.K, "K_LQR")}
+            <div style={{color:K.muted,fontSize:11,marginTop:8}}>Closed-loop eigenvalues:</div>
+            {clRootList(lqrResult?.clRoots, lqrResult?.stable)}
+          </div>
+          <div style={{flex:1,minWidth:200,background:K.surf,borderRadius:6,padding:12}}>
+            <div style={{color:K.muted,fontSize:11,marginBottom:6}}>
+              LQR solves min ∫(xᵀQx + Rᵀu²)dt via CARE.
+            </div>
+            <div style={{color:K.muted,fontSize:11,marginTop:6}}>
+              Bryson's rule: Q_i = 1/max_i², R = 1/u²_max.<br/>
+              Large Q_Δω penalises frequency deviation.<br/>
+              Small R allows aggressive AVR action.
+            </div>
+            <div style={{color:K.muted,fontSize:11,marginTop:10}}>Open-loop eigenvalues:</div>
+            {clRootList(roots, sys.stable)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT — panels will be added in subsequent steps
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch5() {

@@ -513,6 +513,162 @@ function BifurcationPanel5({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN  (compare Ka=0 / low / current)
+// ═══════════════════════════════════════════════════════════════════
+function TimeDomain5({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const [tEnd, setTEnd] = useState(15);
+  const traces = useMemo(()=>simulateAvrCompare(params, sys, tEnd), [params.H,params.D,params.Ka,params.Te,params.Td0p,params.Pm,tEnd]);
+  const W=680, H=160, ml=54, mr=20, mt=14, mb=28, pw=W-ml-mr, ph=H-mt-mb;
+  const colors=[K.muted,K.blue,K.orange];
+  const labels=["No AVR (Ka=0)","Low gain (Ka=20)",`Current (Ka=${params.Ka})`];
+
+  const mkPlot = (yKey, yLab, yMin, yMax) => {
+    const py = v=>mt+lin(v,yMax,yMin,0,ph);
+    const px = v=>ml+lin(v,0,tEnd,0,pw);
+    return (
+      <svg key={yKey} width={W} height={H} style={{background:K.grid,borderRadius:6}}>
+        <line x1={ml} y1={py(sys.x0[0]*180/Math.PI)} x2={W-mr} y2={py(sys.x0[0]*180/Math.PI)}
+          stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        {traces.map(({Ka,data},i)=>{
+          const d=svgPath(data,p=>px(p.t),p=>py(p[yKey]));
+          return <path key={Ka} d={d} fill="none" stroke={colors[i]} strokeWidth={i===2?2:1.5} opacity={i===2?1:0.7}/>;
+        })}
+        <text x={ml-6} y={mt+ph/2+4} textAnchor="end" fill={K.muted} fontSize={10} transform={`rotate(-90,${ml-6},${mt+ph/2})`}>{yLab}</text>
+        {[yMin,yMax].map((v,i)=><text key={i} x={ml-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f1(v)}</text>)}
+        {i===2 && traces.map(({Ka},i)=>(
+          <text key={Ka} x={W-mr-2} y={mt+14+i*14} textAnchor="end" fill={colors[i]} fontSize={10}>{labels[i]}</text>
+        ))}
+      </svg>
+    );
+  };
+
+  // Compute y-ranges
+  const allDelta = traces.flatMap(t=>t.data.map(d=>d.delta)).filter(isFinite);
+  const allVt    = traces.flatMap(t=>t.data.map(d=>d.Vt)).filter(isFinite);
+  const allEfd   = traces.flatMap(t=>t.data.map(d=>d.Efd)).filter(isFinite);
+  const dMin=Math.min(...allDelta)-2, dMax=Math.max(...allDelta)+2;
+  const vMin=Math.min(...allVt)-0.05, vMax=Math.max(...allVt)+0.05;
+  const eMin=Math.min(...allEfd)-0.2, eMax=Math.max(...allEfd)+0.2;
+
+  const Wl=680, Hl=160, mll=54, mrl=20, mtl=14, mbl=28;
+  const pyD=v=>mtl+lin(v,dMax,dMin,0,Hl-mtl-mbl);
+  const pyV=v=>mtl+lin(v,vMax,vMin,0,Hl-mtl-mbl);
+  const pyE=v=>mtl+lin(v,eMax,eMin,0,Hl-mtl-mbl);
+  const pxt=v=>mll+lin(v,0,tEnd,0,Wl-mll-mrl);
+
+  const makeSvg=(yKey,yLab,py,yMn,yMx,refVal)=>(
+    <svg width={Wl} height={Hl} style={{background:K.grid,borderRadius:6,marginBottom:8}}>
+      {refVal!==undefined && <line x1={mll} y1={py(refVal)} x2={Wl-mrl} y2={py(refVal)} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>}
+      {traces.map(({Ka,data},i)=>(
+        <path key={Ka} d={svgPath(data,p=>pxt(p.t),p=>py(p[yKey]))} fill="none" stroke={colors[i]} strokeWidth={i===2?2:1.5} opacity={i===2?1:0.7}/>
+      ))}
+      <text x={mll-6} y={Hl/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,${mll-6},${Hl/2})`}>{yLab}</text>
+      <text x={Wl/2} y={Hl-4} textAnchor="middle" fill={K.muted} fontSize={9}>Time [s]</text>
+      {[yMn,(yMn+yMx)/2,yMx].map((v,i)=><text key={i} x={mll-4} y={py(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{f1(v)}</text>)}
+    </svg>
+  );
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      <div style={{display:"flex",alignItems:"center",gap:16,marginBottom:4}}>
+        <span style={{color:K.muted,fontSize:11}}>Duration:</span>
+        <input type="range" min={5} max={30} step={5} value={tEnd} onChange={e=>setTEnd(+e.target.value)} style={{accentColor:K.teal}}/>
+        <span style={{color:K.teal,fontSize:11}}>{tEnd} s</span>
+        <span style={{color:K.text,fontSize:11,marginLeft:8}}>Initial perturbation: Δδ = 0.1 rad</span>
+      </div>
+      <div style={{display:"flex",gap:16,marginBottom:6}}>
+        {labels.map((l,i)=><span key={l} style={{color:colors[i],fontSize:11}}>— {l}</span>)}
+      </div>
+      {makeSvg("delta","δ [°]",pyD,dMin,dMax,sys.delta0*180/Math.PI)}
+      {makeSvg("Vt","Vt [p.u.]",pyV,vMin,vMax,sys.Vt0)}
+      {makeSvg("Efd","Efd [p.u.]",pyE,eMin,eMax,sys.Efd0)}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BODE PANEL  (|H_Vt/Efd(jω)| magnitude and phase)
+// ═══════════════════════════════════════════════════════════════════
+function BodePanel5({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const freqResp = useMemo(()=>frequencyResponse5(sys, params),
+    [sys.A, params.Ka, params.Te]);
+
+  const W=680, Hm=180, Hp=140, ml=60, mr=20, mt=14, mb=28;
+  const pw=W-ml-mr;
+
+  if (!freqResp.length) return null;
+  const dbs   = freqResp.map(f=>f.magDb).filter(isFinite);
+  const phases = freqResp.map(f=>f.phase).filter(isFinite);
+  const dbMin=Math.min(...dbs)-5, dbMax=Math.max(...dbs)+5;
+  const phMin=Math.min(...phases)-5, phMax=Math.max(...phases)+5;
+
+  const logX = v=>ml+lin(Math.log10(v), Math.log10(freqResp[0].omega), Math.log10(freqResp[freqResp.length-1].omega), 0, pw);
+  const pyM  = v=>mt+lin(v,dbMax,dbMin,0,Hm-mt-mb);
+  const pyP  = v=>mt+lin(v,phMax,phMin,0,Hp-mt-mb);
+
+  const magPath   = svgPath(freqResp, f=>logX(f.omega), f=>pyM(f.magDb));
+  const phasePath = svgPath(freqResp, f=>logX(f.omega), f=>pyP(f.phase));
+  const freqTicks = [0.1,0.3,1,3,10,30,100].filter(f=>f>=freqResp[0].omega&&f<=freqResp[freqResp.length-1].omega);
+  // Find 0 dB and -180° crossings for margins
+  const gcIdx = freqResp.findIndex((f,i)=>i>0&&freqResp[i-1].magDb>0&&f.magDb<=0);
+  const pmIdx = freqResp.findIndex((f,i)=>i>0&&freqResp[i-1].phase>-180&&f.phase<=-180);
+  const gcFreq = gcIdx>0 ? freqResp[gcIdx].omega : null;
+  const pmFreq = pmIdx>0 ? freqResp[pmIdx].omega : null;
+  const gainMargin  = pmFreq ? -freqResp[pmIdx].magDb : null;
+  const phaseMargin = gcFreq ? (freqResp[gcIdx].phase + 180) : null;
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      <div style={{display:"flex",gap:16,flexWrap:"wrap",marginBottom:4}}>
+        {gainMargin!==null&&<div style={{background:K.card,borderRadius:6,padding:"6px 14px",fontSize:12}}>
+          <span style={{color:K.muted}}>Gain margin: </span>
+          <span style={{color:gainMargin>6?K.green:K.red,fontWeight:600}}>{f1(gainMargin)} dB</span>
+        </div>}
+        {phaseMargin!==null&&<div style={{background:K.card,borderRadius:6,padding:"6px 14px",fontSize:12}}>
+          <span style={{color:K.muted}}>Phase margin: </span>
+          <span style={{color:phaseMargin>30?K.green:K.red,fontWeight:600}}>{f1(phaseMargin)}°</span>
+        </div>}
+      </div>
+      {/* Magnitude */}
+      <svg width={W} height={Hm} style={{background:K.grid,borderRadius:6}}>
+        <line x1={ml} y1={pyM(0)} x2={W-mr} y2={pyM(0)} stroke={K.green} strokeWidth={1} strokeDasharray="4,3" opacity={0.6}/>
+        {gcFreq&&<line x1={logX(gcFreq)} y1={mt} x2={logX(gcFreq)} y2={Hm-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>}
+        {pmFreq&&<line x1={logX(pmFreq)} y1={mt} x2={logX(pmFreq)} y2={Hm-mb} stroke={K.red} strokeWidth={1.5} strokeDasharray="5,4"/>}
+        <path d={magPath} fill="none" stroke={K.blue} strokeWidth={2}/>
+        {freqTicks.map(f=><line key={f} x1={logX(f)} y1={Hm-mb} x2={logX(f)} y2={Hm-mb+4} stroke={K.muted} strokeWidth={1}/>)}
+        <text x={W-mr} y={mt-3} textAnchor="end" fill={K.muted} fontSize={9}>|H(jω)| dB</text>
+        {[-40,-20,0,20,40].filter(v=>v>=dbMin&&v<=dbMax).map(v=>(
+          <text key={v} x={ml-4} y={pyM(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>
+        ))}
+      </svg>
+      {/* Phase */}
+      <svg width={W} height={Hp} style={{background:K.grid,borderRadius:6}}>
+        <line x1={ml} y1={pyP(-180)} x2={W-mr} y2={pyP(-180)} stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.6}/>
+        {gcFreq&&<line x1={logX(gcFreq)} y1={mt} x2={logX(gcFreq)} y2={Hp-mb} stroke={K.amber} strokeWidth={1.5} strokeDasharray="5,4"/>}
+        <path d={phasePath} fill="none" stroke={K.amber} strokeWidth={2}/>
+        {freqTicks.map(f=>(
+          <g key={f}>
+            <line x1={logX(f)} y1={Hp-mb} x2={logX(f)} y2={Hp-mb+4} stroke={K.muted} strokeWidth={1}/>
+            <text x={logX(f)} y={Hp-4} textAnchor="middle" fill={K.muted} fontSize={9}>{f<1?f:Math.round(f)}</text>
+          </g>
+        ))}
+        <text x={W/2} y={Hp-1} textAnchor="middle" fill={K.muted} fontSize={9}>Frequency [rad/s]</text>
+        <text x={W-mr} y={mt-3} textAnchor="end" fill={K.muted} fontSize={9}>Phase [°]</text>
+        {[-270,-180,-90,0].filter(v=>v>=phMin&&v<=phMax).map(v=>(
+          <text key={v} x={ml-4} y={pyP(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>
+        ))}
+      </svg>
+      <div style={{background:K.surf,borderRadius:6,padding:10,fontSize:11,color:K.muted}}>
+        Transfer function H(jω): open-loop Efd → Vt channel.
+        Amber dashed: gain crossover (0 dB). Red dashed: phase crossover (−180°).
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  STUB EXPORT — panels will be added in subsequent steps
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch5() {

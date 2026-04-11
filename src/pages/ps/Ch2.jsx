@@ -215,6 +215,214 @@ function simulateFault3(p, sys, clearTime = 0.1, tEnd = 8, dt = 0.01) {
 const lin = (v, d0, d1, r0, r1) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
 
 // ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT (projected δ–Δω plane, colour-coded by E'q)
+// ═══════════════════════════════════════════════════════════════════
+// Simulate multiple trajectories from various initial δ offsets
+function multiTrajectories3(p, sys, tEnd = 6, dt = 0.01) {
+  if (!sys) return [];
+  const { H, D, Xdp, Xs, Efd, Td0p, Xd, V, Pm, f0 } = p;
+  const omega_s = 2 * Math.PI * f0;
+  const Xt = Xdp + Xs;
+
+  const ode = (t, x) => {
+    const [delta, domega, Eq] = x;
+    const Pe = Eq * V / Xt * Math.sin(delta);
+    const Id = (Eq - V * Math.cos(delta)) / Xt;
+    return [
+      domega,
+      (omega_s / (2 * H)) * (Pm - Pe - D * domega / omega_s),
+      (Efd - Eq - (Xd - Xdp) * Id) / Td0p,
+    ];
+  };
+
+  const offsets = [-0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1.0];
+  return offsets.map(dOff => {
+    let x = [sys.delta0 + dOff, 0, sys.Eq0];
+    const pts = [];
+    for (let step = 0; step * dt <= tEnd; step++) {
+      if (step % 3 === 0) pts.push({ d: x[0], w: x[1], Eq: x[2] });
+      x = rk4Step3(ode, step * dt, x, dt);
+      if (Math.abs(x[0]) > 4 * Math.PI || Math.abs(x[1]) > 30) break;
+    }
+    return pts;
+  });
+}
+
+function PhasePortrait3({ sys, params }) {
+  const trajs = useMemo(
+    () => multiTrajectories3(params, sys),
+    [params, sys]
+  );
+
+  if (!sys) {
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+        height:"100%", color:K.red, fontSize:13 }}>
+        No equilibrium — adjust Pm or Efd
+      </div>
+    );
+  }
+
+  const W = 560, H_svg = 460;
+  const ml = 56, mr = 24, mt = 20, mb = 40;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  // Determine bounds from all trajectories
+  const allD = trajs.flatMap(t => t.map(p => p.d));
+  const allW = trajs.flatMap(t => t.map(p => p.w));
+  const allEq = trajs.flatMap(t => t.map(p => p.Eq));
+  const dLo = Math.min(...allD, sys.delta0 - 0.2);
+  const dHi = Math.max(...allD, sys.delta0 + 0.2);
+  const wLo = Math.min(...allW, -0.2);
+  const wHi = Math.max(...allW, 0.2);
+  const eqLo = Math.min(...allEq);
+  const eqHi = Math.max(...allEq);
+
+  const px = d => lin(d, dLo, dHi, ml, ml + pw);
+  const py = w => lin(w, wLo, wHi, mt + ph, mt);
+
+  // Colour each point by E'q (cool=low, warm=high)
+  const eqColor = (eq) => {
+    const t = eqHi > eqLo ? (eq - eqLo) / (eqHi - eqLo) : 0.5;
+    // interpolate teal→orange
+    const r = Math.round(0x3d + t * (0xf5 - 0x3d));
+    const g = Math.round(0xd6 + t * (0x89 - 0xd6));
+    const b = Math.round(0xc8 + t * (0x4e - 0xc8));
+    return `rgb(${r},${g},${b})`;
+  };
+
+  // Build coloured polylines: split each traj into segments by E'q
+  const dTick = Array.from({ length: 7 }, (_, i) =>
+    dLo + (i / 6) * (dHi - dLo)
+  );
+  const wTick = Array.from({ length: 5 }, (_, i) =>
+    wLo + (i / 4) * (wHi - wLo)
+  );
+
+  // Equilibrium points
+  const x0 = px(sys.delta0), y0 = py(0);
+  const xu = px(sys.delta_u), yu = py(0);
+
+  return (
+    <div style={{ display:"flex", height:"100%", overflow:"hidden" }}>
+      <div style={{ flex:"0 0 auto", padding:"12px 0 12px 12px", overflowY:"auto" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+          <defs>
+            <clipPath id="pp3-clip">
+              <rect x={ml} y={mt} width={pw} height={ph} />
+            </clipPath>
+          </defs>
+          <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} rx={3} />
+          {/* Grid */}
+          {dTick.map((v, i) => (
+            <line key={`d${i}`} x1={px(v)} y1={mt} x2={px(v)} y2={mt+ph}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {wTick.map((v, i) => (
+            <line key={`w${i}`} x1={ml} y1={py(v)} x2={ml+pw} y2={py(v)}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {/* Δω=0 axis */}
+          <line x1={ml} y1={y0} x2={ml+pw} y2={y0}
+            stroke={K.muted} strokeWidth={0.8} strokeDasharray="4 3" />
+
+          {/* Coloured trajectories */}
+          {trajs.map((traj, ti) =>
+            traj.slice(1).map((pt, si) => {
+              const prev = traj[si];
+              return (
+                <line key={`${ti}-${si}`}
+                  x1={px(prev.d)} y1={py(prev.w)}
+                  x2={px(pt.d)}  y2={py(pt.w)}
+                  stroke={eqColor(pt.Eq)} strokeWidth={1.4} opacity={0.85}
+                  clipPath="url(#pp3-clip)" />
+              );
+            })
+          )}
+
+          {/* Stable eq. — filled green circle */}
+          <circle cx={x0} cy={y0} r={5} fill={K.green} stroke={K.bg} strokeWidth={1.5}
+            clipPath="url(#pp3-clip)" />
+          <text x={x0+7} y={y0-6} fill={K.green} fontSize={9}
+            clipPath="url(#pp3-clip)">
+            δ₀={f1(sys.delta0 * 180 / Math.PI)}°
+          </text>
+          {/* Unstable eq. — open red circle */}
+          <circle cx={xu} cy={yu} r={5} fill="none" stroke={K.red} strokeWidth={1.5}
+            clipPath="url(#pp3-clip)" />
+          <text x={xu+7} y={yu-6} fill={K.red} fontSize={9}
+            clipPath="url(#pp3-clip)">
+            δᵤ={f1(sys.delta_u * 180 / Math.PI)}°
+          </text>
+
+          {/* Axis labels */}
+          <text x={ml + pw / 2} y={mt + ph + 30} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Rotor angle δ [rad]</text>
+          <text x={14} y={mt + ph / 2} textAnchor="middle"
+            fill={K.muted} fontSize={10}
+            transform={`rotate(-90, 14, ${mt + ph / 2})`}>
+            Speed deviation Δω [rad/s]
+          </text>
+          {/* Tick labels */}
+          {dTick.map((v, i) => (
+            <text key={`dtl${i}`} x={px(v)} y={mt+ph+14} textAnchor="middle"
+              fill={K.muted} fontSize={8}>{v.toFixed(2)}</text>
+          ))}
+          {wTick.map((v, i) => (
+            <text key={`wtl${i}`} x={ml-4} y={py(v)+4} textAnchor="end"
+              fill={K.muted} fontSize={8}>{v.toFixed(2)}</text>
+          ))}
+        </svg>
+
+        {/* E'q colour scale legend */}
+        <div style={{ display:"flex", alignItems:"center", gap:8,
+          padding:"4px 12px", fontSize:10, color:K.muted }}>
+          <span>E'q lo={f3(eqLo)}</span>
+          <div style={{
+            width:120, height:8, borderRadius:4,
+            background: `linear-gradient(to right, ${eqColor(eqLo)}, ${eqColor(eqHi)})`,
+          }} />
+          <span>hi={f3(eqHi)}</span>
+        </div>
+      </div>
+
+      {/* Info panel */}
+      <div style={{ flex:1, padding:"16px 20px", overflowY:"auto",
+        display:"flex", flexDirection:"column", gap:12 }}>
+        <div style={{ color:K.white, fontWeight:700, fontSize:13,
+          borderBottom:`1px solid ${K.border}`, paddingBottom:6 }}>
+          Phase Plane (δ–Δω)
+        </div>
+        <div style={{ fontSize:11, color:K.muted, lineHeight:1.7 }}>
+          Projected phase portrait of the 3rd-order system onto the
+          (δ, Δω) plane. Each trajectory is colour-coded by the
+          instantaneous E'q value — teal indicates low (demagnetised),
+          orange indicates high (over-excited).
+        </div>
+        {[
+          ["δ₀ (stable eq.)",   `${f1(sys.delta0 * 180 / Math.PI)}°`],
+          ["δᵤ (unstable eq.)", `${f1(sys.delta_u * 180 / Math.PI)}°`],
+          ["E'q₀",              f3(sys.Eq0)],
+          ["Pmax (Xt)",         f3(sys.Pmax)],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display:"flex", justifyContent:"space-between",
+            fontSize:12, borderBottom:`1px solid ${K.border}22`, paddingBottom:4 }}>
+            <span style={{ color:K.muted }}>{k}</span>
+            <span style={{ color:K.orange }}>{v}</span>
+          </div>
+        ))}
+        <div style={{ fontSize:11, color:K.muted, marginTop:8, lineHeight:1.6 }}>
+          Unlike the 2nd-order model, E'q varies during the transient.
+          When E'q drops (flux weakening), the restoring torque decreases
+          and the stability margin shrinks — the phase portrait captures
+          this via the colour gradient along each trajectory.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  TIME DOMAIN (3rd order — δ, Δω, E'q subplots)
 // ═══════════════════════════════════════════════════════════════════
 function svgPath3(data, xFn, yFn) {
@@ -693,9 +901,11 @@ export default function Ch2() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        {activeTab === "phase-portrait3" && <PhasePortrait3    sys={sys} params={params} />}
         {activeTab === "time-domain3"    && <TimeDomain3      sys={sys} params={params} />}
         {activeTab === "pole-map3"       && <PoleMap3         sys={sys} params={params} />}
-        {activeTab !== "time-domain3" && activeTab !== "pole-map3" && (
+        {activeTab !== "phase-portrait3" && activeTab !== "time-domain3"
+          && activeTab !== "pole-map3" && (
           <PlaceholderPanel tabId={activeTab} />
         )}
       </div>

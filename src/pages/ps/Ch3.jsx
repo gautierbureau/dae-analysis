@@ -259,6 +259,244 @@ export const f1 = v => (typeof v === "number" && isFinite(v)) ? v.toFixed(1) : "
 const lin = (v, d0, d1, r0, r1) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
 
 // ═══════════════════════════════════════════════════════════════════
+//  MODE CLASSIFICATION  (by magnitude and imaginary part)
+// ═══════════════════════════════════════════════════════════════════
+// Given sorted-by-|im| roots, classify into 4 groups:
+//   EM pair: complex (|im| >> 0)
+//   Field: slow real (|re| ≈ 1/T'd0)
+//   q-transient: medium real
+//   sub-transient: fast real (2 roots: 1/T''d0, 1/T''q0) OR a fast pair
+function classifyRoots(roots, params) {
+  const { Td0p, Tq0p, Td0pp, Tq0pp } = params;
+  // Approximate expected magnitudes
+  const expEM   = 5;        // EM freq ~ 5 rad/s
+  const expFld  = 1 / Td0p; // field pole
+  const expQp   = 1 / Tq0p; // q-transient pole
+  const expDpp  = 1 / Td0pp;
+  const expQpp  = 1 / Tq0pp;
+
+  const real = roots.filter(r => r.im === 0).sort((a, b) => Math.abs(a.re) - Math.abs(b.re));
+  const complex = roots.filter(r => r.im !== 0 && r.im > 0); // positive-im halves
+
+  // Assign colours and labels
+  return roots.map(r => {
+    if (r.im !== 0) {
+      const freq = Math.abs(r.im) / (2 * Math.PI);
+      return { ...r, color: K.blue, label: `EM`, freq };
+    }
+    const absRe = Math.abs(r.re);
+    if (absRe < 2 * expFld) return { ...r, color: K.amber,  label: "Field (E'q)" };
+    if (absRe < 2 * expQp)  return { ...r, color: K.purple, label: "q-Transient (E'd)" };
+    if (absRe < (expDpp + expQpp))
+                            return { ...r, color: K.red,    label: "sub-transient" };
+    return                       { ...r, color: K.orange,  label: "sub-transient" };
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  POLE MAP (6 eigenvalues colour-coded by mode)
+// ═══════════════════════════════════════════════════════════════════
+function PoleMap6({ sys, params }) {
+  if (!sys) {
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+        height:"100%", color:K.red, fontSize:13 }}>
+        No equilibrium — adjust parameters
+      </div>
+    );
+  }
+
+  const classified = classifyRoots(sys.roots, params);
+
+  // SVG sizing
+  const W = 580, H_svg = 430;
+  const ml = 64, mr = 20, mt = 20, mb = 44;
+  const pw = W - ml - mr, ph = H_svg - mt - mb;
+
+  // Auto-scale: include all poles comfortably
+  const allRe = classified.map(r => r.re);
+  const allIm = classified.map(r => Math.abs(r.im));
+  const reMin = Math.min(...allRe) * 1.15 - 1;
+  const reMax = Math.max(1, Math.max(...allRe) + 2);
+  const imMax = Math.max(1, Math.max(...allIm) * 1.25 + 0.5);
+  const imMin = -imMax;
+
+  const px = re => lin(re, reMin, reMax, ml, ml + pw);
+  const py = im => lin(im, imMin, imMax, mt + ph, mt);
+  const xO = px(0), yO = py(0);
+
+  // Tick helpers
+  const nTick = 5;
+  const reTicks = Array.from({ length: nTick + 1 }, (_, i) =>
+    Math.round((reMin + i * (reMax - reMin) / nTick) * 10) / 10
+  );
+  const imTicks = [-imMax, -imMax / 2, 0, imMax / 2, imMax].map(v => Math.round(v * 10) / 10);
+
+  const drawX = (cx, cy, col, size = 7) => (
+    <>
+      <line x1={cx-size} y1={cy-size} x2={cx+size} y2={cy+size} stroke={col} strokeWidth={2.2} />
+      <line x1={cx+size} y1={cy-size} x2={cx-size} y2={cy+size} stroke={col} strokeWidth={2.2} />
+    </>
+  );
+
+  // EM mode natural frequency circle (blue dashed)
+  const emRoot = classified.find(r => r.im !== 0);
+  const omega_em = emRoot ? Math.sqrt(emRoot.re ** 2 + emRoot.im ** 2) : 0;
+
+  // ζ = 0.05 lines (green dashed) — lines where σ/|λ| = 0.05
+  const zetaLine = (zeta) => {
+    const angle = Math.acos(zeta); // from negative real axis
+    const r = (reMax - reMin) * 0.8;
+    const endIm = r * Math.sin(angle);
+    const endRe = -r * Math.cos(angle);
+    return `M ${px(0)} ${py(0)} L ${px(endRe)} ${py(endIm)}`;
+  };
+
+  return (
+    <div style={{ display:"flex", height:"100%", overflow:"hidden" }}>
+      <div style={{ flex:"0 0 auto", padding:"12px 0 12px 12px", overflowY:"auto" }}>
+        <svg viewBox={`0 0 ${W} ${H_svg}`} width={W} height={H_svg}>
+          <defs>
+            <clipPath id="pm6-clip">
+              <rect x={ml} y={mt} width={pw} height={ph} />
+            </clipPath>
+          </defs>
+          {/* Background */}
+          <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} rx={3} />
+          {/* LHP shading */}
+          <rect x={ml} y={mt} width={Math.max(0, xO - ml)} height={ph}
+            fill={K.green + "0d"} />
+          {/* Grid lines */}
+          {reTicks.map((v, i) => (
+            <line key={`re${i}`} x1={px(v)} y1={mt} x2={px(v)} y2={mt+ph}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {imTicks.map((v, i) => (
+            <line key={`im${i}`} x1={ml} y1={py(v)} x2={ml+pw} y2={py(v)}
+              stroke={K.border} strokeWidth={0.5} />
+          ))}
+          {/* Axes */}
+          <line x1={xO} y1={mt} x2={xO} y2={mt+ph} stroke={K.muted} strokeWidth={1} />
+          <line x1={ml} y1={yO} x2={ml+pw} y2={yO} stroke={K.muted} strokeWidth={1} />
+          {/* ζ = 0.05 guide line */}
+          <path d={zetaLine(0.05)} fill="none" stroke={K.green + "66"}
+            strokeWidth={0.8} strokeDasharray="3 3" clipPath="url(#pm6-clip)" />
+          <path d={zetaLine(0.05).replace(`${py(0)}`, `${py(0) + 1}`).replace("M ", "M ")}
+            fill="none" stroke={K.green + "66"} strokeWidth={0.8} strokeDasharray="3 3"
+            clipPath="url(#pm6-clip)" />
+          {/* EM ωn circle */}
+          {omega_em > 0.1 && (
+            <circle cx={xO} cy={yO}
+              r={omega_em / (reMax - reMin) * pw}
+              fill="none" stroke={K.blue + "55"} strokeWidth={1}
+              strokeDasharray="4 4" clipPath="url(#pm6-clip)" />
+          )}
+          {/* All eigenvalue markers */}
+          {classified.map((r, i) => (
+            <g key={i} clipPath="url(#pm6-clip)">
+              {drawX(px(r.re), py(r.im), r.color)}
+              {r.im > 0 && (
+                <text x={px(r.re) + 9} y={py(r.im) - 5}
+                  fill={r.color} fontSize={8.5}>
+                  {r.label}: {f2(r.re)}±{f2(Math.abs(r.im))}j
+                </text>
+              )}
+              {r.im === 0 && (
+                <text x={px(r.re) + 5} y={py(r.im) - 8}
+                  fill={r.color} fontSize={8}>
+                  {r.label}
+                </text>
+              )}
+            </g>
+          ))}
+          {/* Axis labels */}
+          <text x={ml + pw / 2} y={mt + ph + 34} textAnchor="middle"
+            fill={K.muted} fontSize={10}>Real axis σ [rad/s]</text>
+          <text x={14} y={mt + ph / 2} textAnchor="middle" fill={K.muted} fontSize={10}
+            transform={`rotate(-90, 14, ${mt + ph / 2})`}>
+            Imaginary axis ω [rad/s]
+          </text>
+          {reTicks.map((v, i) => (
+            <text key={`rtl${i}`} x={px(v)} y={mt+ph+14} textAnchor="middle"
+              fill={K.muted} fontSize={8}>{v.toFixed(0)}</text>
+          ))}
+          {imTicks.map((v, i) => (
+            <text key={`itl${i}`} x={ml-5} y={py(v)+4} textAnchor="end"
+              fill={K.muted} fontSize={8}>{v.toFixed(1)}</text>
+          ))}
+        </svg>
+      </div>
+
+      {/* Info panel */}
+      <div style={{ flex:1, padding:"14px 18px", overflowY:"auto",
+        display:"flex", flexDirection:"column", gap:10 }}>
+        <div style={{ color:K.white, fontWeight:700, fontSize:13,
+          borderBottom:`1px solid ${K.border}`, paddingBottom:6 }}>
+          Six Eigenvalues — Mode Inventory
+        </div>
+
+        {/* Legend + values */}
+        {[
+          { col:K.blue,   name:"Electromechanical (EM)",    desc:"Complex pair, freq ≈ 0.5–2 Hz" },
+          { col:K.amber,  name:"Field / E'q mode",          desc:"Real, ≈ −1/T'd0" },
+          { col:K.purple, name:"q-axis transient / E'd",    desc:"Real, ≈ −1/T'q0" },
+          { col:K.red,    name:"Sub-transient (d + q)",      desc:"Fast real, ≈ −1/T''d0, −1/T''q0" },
+        ].map(({ col, name, desc }) => (
+          <div key={name} style={{ display:"flex", gap:8, alignItems:"flex-start",
+            borderBottom:`1px solid ${K.border}22`, paddingBottom:6 }}>
+            <div style={{ width:10, height:10, background:col, borderRadius:2,
+              marginTop:2, flexShrink:0 }} />
+            <div>
+              <div style={{ color:col, fontSize:11, fontWeight:600 }}>{name}</div>
+              <div style={{ color:K.muted, fontSize:9.5 }}>{desc}</div>
+            </div>
+          </div>
+        ))}
+
+        {/* Eigenvalue table */}
+        <div style={{ marginTop:4 }}>
+          <div style={{ color:K.muted, fontSize:9.5, letterSpacing:"0.1em",
+            textTransform:"uppercase", marginBottom:6 }}>Numerical Values</div>
+          {classified.filter(r => r.im >= 0).map((r, i) => {
+            const tau = r.re < -1e-9 ? -1 / r.re : Infinity;
+            return (
+              <div key={i} style={{ display:"flex", justifyContent:"space-between",
+                borderBottom:`1px solid ${K.border}22`, padding:"3px 2px",
+                fontSize:11 }}>
+                <span style={{ color:r.color }}>{r.label}</span>
+                <span style={{ color:K.text, fontFamily:"monospace", fontSize:10 }}>
+                  {f3(r.re)}{r.im !== 0 ? `  ±${f3(Math.abs(r.im))}j` : ""}
+                </span>
+                <span style={{ color:K.muted, fontSize:9.5 }}>
+                  τ={isFinite(tau) ? f2(tau)+"s" : "∞"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Stability badge */}
+        <div style={{
+          background: sys.stable ? K.green + "22" : K.red + "22",
+          border: `1px solid ${sys.stable ? K.green : K.red}55`,
+          borderRadius: 4, padding: "6px 10px", fontSize: 11,
+          color: sys.stable ? K.green : K.red, textAlign: "center",
+        }}>
+          {sys.stable ? "All 6 poles in LHP — STABLE" : "Pole(s) in RHP — UNSTABLE"}
+        </div>
+
+        <div style={{ fontSize:10, color:K.muted, lineHeight:1.7 }}>
+          The sub-transient poles (red) at ≈−1/T''d0 and ≈−1/T''q0 are very
+          fast (T'' ≈ 0.03–0.07 s). They are absent from 2nd and 3rd order
+          models — reducing those models amounts to assuming these poles
+          are at −∞ (instantaneous sub-transient dynamics).
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PLACEHOLDER PANEL
 // ═══════════════════════════════════════════════════════════════════
 function PlaceholderPanel({ tabId }) {
@@ -382,7 +620,8 @@ export default function Ch3() {
 
       {/* CONTENT */}
       <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-        <PlaceholderPanel tabId={activeTab} />
+        {activeTab === "pole-map6"       && <PoleMap6      sys={sys} params={params} />}
+        {activeTab !== "pole-map6"       && <PlaceholderPanel tabId={activeTab} />}
       </div>
     </>
   );

@@ -63,4 +63,100 @@ function svgPath(data, xFn, yFn, clip) {
   return d;
 }
 
-// === MATH + COMPONENTS BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  EIGENVALUE MATH (Durand-Kerner for degree-n monic polynomial)
+// ═══════════════════════════════════════════════════════════════════
+function polyRootsN(coeffs, n) {
+  const evalP = z => {
+    let re=1,im=0;
+    for(let i=0;i<n;i++){
+      const nr=re*z.re-im*z.im, ni=re*z.im+im*z.re;
+      re=nr+coeffs[i]; im=ni;
+    }
+    return {re,im};
+  };
+  const sc = Math.pow(Math.max(0.5, Math.abs(coeffs[n-1])), 1/n);
+  let rs = Array.from({length:n},(_,k)=>({
+    re:sc*Math.cos(2*Math.PI*k/n+0.3),
+    im:sc*Math.sin(2*Math.PI*k/n+0.3),
+  }));
+  for(let iter=0;iter<100;iter++){
+    for(let i=0;i<n;i++){
+      const pz=evalP(rs[i]);
+      let pr=1,pi=0;
+      for(let j=0;j<n;j++){
+        if(j===i) continue;
+        const dr=rs[i].re-rs[j].re, di=rs[i].im-rs[j].im;
+        const nr=pr*dr-pi*di, ni=pr*di+pi*dr;
+        pr=nr; pi=ni;
+      }
+      const d2=pr*pr+pi*pi;
+      if(d2<1e-30) continue;
+      const cr=(pz.re*pr+pz.im*pi)/d2, ci=(pz.im*pr-pz.re*pi)/d2;
+      rs[i]={re:rs[i].re-cr,im:rs[i].im-ci};
+    }
+  }
+  return rs;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TWO-MACHINE EQUILIBRIUM + LINEAR ANALYSIS
+// ═══════════════════════════════════════════════════════════════════
+//  Model: dδ1/dt=Δω1, dΔω1/dt=(ws/2H1)·(Ptie − Pe12 − D1·Δω1/ws)
+//         dδ2/dt=Δω2, dΔω2/dt=(ws/2H2)·(−Ptie + Pe12 − D2·Δω2/ws)
+//  Pe12 = (E1·E2/Xtie)·sin(δ1−δ2)
+// ═══════════════════════════════════════════════════════════════════
+function computeTwoMachine(p) {
+  const ws = 2*Math.PI*p.f0;
+  const Pmax = p.E1*p.E2 / p.Xtie;
+  if (p.Ptie >= Pmax) return null;
+  const delta12_0 = Math.asin(p.Ptie / Pmax);
+  const Ks12 = Pmax * Math.cos(delta12_0);
+  // COI-zero absolute angles: δ1₀=H2/(H1+H2)·δ12, δ2₀=−H1/(H1+H2)·δ12
+  const delta1_0 =  p.H2/(p.H1+p.H2) * delta12_0;
+  const delta2_0 = -p.H1/(p.H1+p.H2) * delta12_0;
+
+  // A matrix elements
+  const a1 = ws*Ks12/(2*p.H1);  // = Ks12/M1
+  const a2 = ws*Ks12/(2*p.H2);  // = Ks12/M2
+  const b1 = p.D1/(2*p.H1);
+  const b2 = p.D2/(2*p.H2);
+  // A = [[0,1,0,0],[-a1,-b1,a1,0],[0,0,0,1],[a2,0,-a2,-b2]]
+  const A = [[0,1,0,0],[-a1,-b1,a1,0],[0,0,0,1],[a2,0,-a2,-b2]];
+
+  // Characteristic polynomial: det(sI−A) = s · (cubic)
+  // cubic: s³ + (b1+b2)·s² + (a1+a2+b1·b2)·s + (a1·b2+a2·b1)
+  const c2 = b1+b2;
+  const c1 = a1+a2+b1*b2;
+  const c0 = a1*b2+a2*b1;
+  const cubicRoots = polyRootsN([c2,c1,c0], 3);
+  // All 4 roots: zero + cubic roots
+  const allRoots = [{re:0,im:0}, ...cubicRoots];
+  // Sort: complex pair (inter-area, highest |Im|) + reals
+  allRoots.sort((a,b)=>Math.abs(b.im)-Math.abs(a.im));
+  const ia = allRoots[0]; // inter-area positive Im
+  const omega_ia = cmag(ia);
+  const zeta_ia  = omega_ia>0 ? -ia.re/omega_ia : 1;
+  const freq_ia  = Math.abs(ia.im)/(2*Math.PI);
+  const stable   = allRoots.every(r=>r.re<1e-6); // zero eigenvalue allowed
+
+  // Right eigenvectors: v = [1, λ, p1(λ)/a1, λ·p1(λ)/a1]
+  // where p1(λ) = λ²+b1·λ+a1
+  function eigvec(lambda) {
+    const l  = lambda;
+    const l2 = cmul(l,l);
+    const p1 = cadd(cadd(l2, {re:b1*l.re,im:b1*l.im}), {re:a1,im:0});
+    const v2 = {re:p1.re/a1, im:p1.im/a1};
+    const v3 = cmul(l, v2);
+    return [{re:1,im:0}, l, v2, v3];
+  }
+
+  const modeShapes = allRoots.map(lambda=>eigvec(lambda));
+  return {
+    ws, Pmax, delta12_0, delta1_0, delta2_0, Ks12, A,
+    a1, a2, b1, b2, allRoots, ia, omega_ia, zeta_ia, freq_ia, stable,
+    modeShapes,
+  };
+}
+
+// === RK4 + SIMULATION BELOW ===

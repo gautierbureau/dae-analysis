@@ -10,8 +10,8 @@ modal analysis, forced oscillations, and inter-area phenomena.
 
 Each phase delivers:
 - **Python scripts** — stand-alone numerical models + analyses
-- **React chapters** — interactive, guided lessons with sliders,
-  eigenvalue maps, time-domain plots, and theory panels
+- **React chapters** — interactive, guided lessons modelled on the
+  `NonlinearSystem.jsx` page (not `LinearSystem.jsx`)
 
 ---
 
@@ -20,6 +20,34 @@ Each phase delivers:
 - `[ ]` Not started
 - `[~]` In progress
 - `[x]` Done
+
+---
+
+## UI Framework — NonlinearSystem-inspired tab structure
+
+Every React chapter follows the same tab architecture as
+`NonlinearSystem.jsx`. The standard tab set (adapt per chapter):
+
+| Tab | Glyph | Description |
+|-----|-------|-------------|
+| Phase Portrait | ◐ | Nonlinear state-space on (δ, Δω) plane: trajectories from multiple ICs, vector field, stable/unstable equilibria, separatrix |
+| Time Domain    | ∿ | Nonlinear RK4 simulation, overlaid with linearized response for comparison |
+| Bode           | 〜 | Frequency response from the linearized A matrix |
+| Nyquist        | ○ | Nyquist diagram of the linearized loop [where applicable] |
+| Pole Map       | × | Eigenvalues on the complex plane with ωn circle and ζ lines |
+| Bifurcation    | ⊕ | Key parameter as bifurcation parameter (Pm → saddle-node for Ch.1; Ka → Hopf for Ch.5+) |
+| System         | Σ | Modal analysis: A matrix, Ks/M, participation factors, power-angle curve |
+| Control        | ⚙ | Pole placement / PSS design (from Ch.5 onward) |
+| Theory         | ∂ | Model equations, linearisation path, parameter influence |
+
+Chapters that don't yet need all tabs start with a subset and grow
+as the model complexity increases.
+
+The nonlinear emphasis means:
+- Phase portrait always comes **first** (it is the natural view of a nonlinear system)
+- Linearisation is presented as an **approximation** derived from the nonlinear equations
+- Bifurcation is shown wherever a parameter causes qualitative change (stability boundary, mode merging, Hopf)
+- Control tabs mirror `NonlinearSystem.jsx` patterns (pole placement, LQR, observer)
 
 ---
 
@@ -48,6 +76,12 @@ Ks = (E'·V / Xs)·cos(δ0)   [synchronising coefficient]
 ζ  = D / (2·sqrt(Ks·M))    [damping ratio]
 ```
 
+**Nonlinear specifics for phase portrait:**
+- Stable equilibrium (δ0, 0) is a stable focus (or node for high D)
+- Unstable equilibrium (δu, 0) = (π−δ0, 0) is a saddle point
+- Separatrix = stable manifold of the saddle → defines Region of Attraction
+- Saddle-node bifurcation as Pm → Pmax: the two equilibria merge at δ=90°
+
 ### Tasks
 
 #### Python
@@ -55,18 +89,26 @@ Ks = (E'·V / Xs)·cos(δ0)   [synchronising coefficient]
       linearisation, eigenvalue analysis, time-domain (fault clearing
       + step response), parameter sweep (H, D, Xs, Pe0)
 
-#### React (Chapter 1)
-- [ ] SMIB introduction — what is a SMIB, power-angle curve
-- [ ] Swing equation interactive panel — sliders for H, D, Xs, Pe0
-- [ ] Electromechanical mode visualisation — pole on complex plane
-- [ ] Parameter influence panels:
-  - Inertia H → ωn, ζ
-  - Damping D → ζ only
-  - Reactance Xs → Ks → both ωn and ζ
-  - Loading Pe0 → δ0 → Ks
-- [ ] Time-domain: fault clearing simulation with CCT (critical
-      clearing time) concept
-- [ ] Theory panel: derivation of A matrix, ωn and ζ formulas
+#### React (Chapter 1) — current tab set: 4 tabs
+- [x] Swing equation sliders — H, D, Xs, E′, Pm
+- [x] Pole Map tab — eigenvalues, ωn circle, ζ lines, A matrix display
+- [x] Power-Angle Curve tab — Pe(δ) curve with operating points
+- [x] Time Domain tab — nonlinear RK4 fault simulation, adjustable clear time
+- [x] Theory tab — equations, A matrix derivation, parameter influence table
+- [ ] **Phase Portrait tab** (◐) — (δ, Δω) plane with:
+      - Vector field (arrow grid)
+      - 6–8 trajectories from different initial conditions (RK4)
+      - Stable equilibrium: filled dot; saddle point: open circle
+      - Separatrix: highlighted trajectory through saddle manifold
+      - Fault trajectory overlay (same RK4 as Time Domain tab)
+- [ ] **Bifurcation tab** (⊕) — Pm as bifurcation parameter:
+      - δ0(Pm) and δu(Pm) curves on same axes → they meet at Pm=Pmax (saddle-node)
+      - ωn(Pm) and ζ(Pm) curves showing mode weakening as loading increases
+      - Vertical marker at current Pm value
+- [ ] **System tab** (Σ) — move power-angle curve here + add:
+      - A matrix entries table with current numerical values
+      - Modal summary: ωn, ζ, σ, τ, fd
+      - Synchronising and damping torque decomposition
 
 ---
 
@@ -90,13 +132,18 @@ Pe = E'q·Iq + (Xd − X'd)·Id·Iq  [or simplified Pe = (E'q·V/X'd)·sin(δ)]
       comparison of eigenvalue spectrum vs 2nd order, time-domain
       showing E'q dynamics
 
-#### React (Chapter 2)
-- [ ] Introduction to flux dynamics — field circuit
-- [ ] 3-state pole map — compare with 2nd order (electrical mode
-      appears)
-- [ ] Effect of T'd0 and Xd − X'd on electrical eigenvalue
-- [ ] Efd as a bifurcation parameter (constant vs regulated)
-- [ ] Theory panel: state-space derivation for 3rd order
+#### React (Chapter 2) — target: 6 tabs
+- [ ] **Phase Portrait tab** (◐) — project onto (δ, Δω) plane;
+      colour-code by E'q magnitude
+- [ ] **Time Domain tab** (∿) — show δ, Δω, E'q simultaneously;
+      compare with 2nd order (dashed) to reveal field time constant T'd0
+- [ ] **Pole Map tab** (×) — 3 eigenvalues: electromechanical pair +
+      new electrical (real) pole; slider to compare vs 2nd order
+- [ ] **Bifurcation tab** (⊕) — T'd0 and Xd−X'd as parameters;
+      Efd as quasi-bifurcation parameter (constant Efd vs regulated)
+- [ ] **System tab** (Σ) — 3×3 A matrix display, mode participation
+- [ ] **Theory tab** (∂) — state-space derivation for 3rd order,
+      comparison table with 2nd order
 
 ---
 
@@ -120,13 +167,19 @@ dE'd/dt  = (−E'd + (Xq − X'q)·Iq) / T'q0
       spectrum comparison (2nd vs 3rd vs 6th order), sub-transient
       time-domain
 
-#### React (Chapter 3)
-- [ ] Sub-transient dynamics introduction
-- [ ] Full eigenvalue spectrum — colour-coded by mode type
-      (electromechanical, electrical/field, sub-transient)
-- [ ] Mode shape visualisation (participation factors per state)
-- [ ] Time-domain: subtransient current spike on fault
-- [ ] Theory panel: full 6th order A matrix structure
+#### React (Chapter 3) — target: 6 tabs
+- [ ] **Phase Portrait tab** (◐) — projected onto (δ, Δω); sub-transient
+      "kink" visible in trajectory shortly after fault
+- [ ] **Time Domain tab** (∿) — all 6 states; toggle 2nd/3rd/6th order
+      overlays to show which modes are missed by simpler models
+- [ ] **Pole Map tab** (×) — all 6 eigenvalues colour-coded by mode type
+      (electromechanical=blue, field=amber, sub-transient=red)
+- [ ] **Bifurcation tab** (⊕) — T''d0 and T''q0 as parameters;
+      show sub-transient poles moving
+- [ ] **System tab** (Σ) — 6×6 A matrix (collapsed view), participation
+      factor heat-map (states × modes)
+- [ ] **Theory tab** (∂) — full 6th order A matrix structure,
+      comparison table across model orders
 
 ---
 
@@ -151,13 +204,18 @@ Tg = governor time constant
 - [x] `ps_governor.py` — SMIB + governor, 3-state system,
       eigenvalue shift vs Tg and R, time-domain frequency response
 
-#### React (Chapter 4)
-- [ ] Frequency regulation introduction
-- [ ] Governor block diagram interactive
-- [ ] Effect on eigenvalues — how Tg adds a slow mechanical mode
-- [ ] Droop R vs frequency deviation at steady state
-- [ ] Combined SMIB+Governor time-domain (load step scenario)
-- [ ] Theory panel: governor state-space
+#### React (Chapter 4) — target: 6 tabs
+- [ ] **Phase Portrait tab** (◐) — project onto (δ, Δω); show how
+      governor changes the equilibrium manifold
+- [ ] **Time Domain tab** (∿) — load step scenario; Pm, δ, Δω
+      simultaneously; compare with/without governor
+- [ ] **Pole Map tab** (×) — 3 eigenvalues; slow mechanical mode
+      from governor visible
+- [ ] **Bifurcation tab** (⊕) — R and Tg as parameters; show
+      governor mode moving, droop effect on frequency deviation
+- [ ] **System tab** (Σ) — 3×3 A matrix, governor block diagram
+      as a static SVG schematic
+- [ ] **Theory tab** (∂) — governor state-space, TGOV1 equations
 
 ---
 
@@ -182,13 +240,19 @@ Te = exciter time constant
       model, effect of Ka on eigenvalues (root locus vs Ka),
       interaction with electromechanical mode
 
-#### React (Chapter 5)
-- [ ] Voltage regulation introduction
-- [ ] AVR block diagram
-- [ ] Root locus vs AVR gain Ka
-- [ ] Unstable region demonstration — high Ka without PSS
-- [ ] Time-domain: voltage recovery after fault with/without AVR
-- [ ] Theory panel: exciter state-space, Vt computation
+#### React (Chapter 5) — target: 7 tabs (first with Control tab)
+- [ ] **Phase Portrait tab** (◐) — show how high Ka distorts basin of attraction
+- [ ] **Time Domain tab** (∿) — voltage recovery after fault;
+      compare no-AVR / low-Ka / high-Ka
+- [ ] **Pole Map tab** (×) — show electromechanical mode moving
+      toward RHP as Ka increases
+- [ ] **Bifurcation tab** (⊕) — Ka as bifurcation parameter →
+      **Hopf bifurcation**: mode crosses imaginary axis
+      (analogous to μ in NonlinearSystem.jsx)
+- [ ] **System tab** (Σ) — expanded A matrix, Vt computation
+- [ ] **Control tab** (⚙) — Ka slider as root-locus control; target ζ≥0.05
+- [ ] **Theory tab** (∂) — exciter state-space, Vt derivation,
+      why AVR can destabilise
 
 ---
 
@@ -214,13 +278,17 @@ States: (washout state, lead-lag state)
       and lead-lag ratio, root locus, time-domain comparison
       (no PSS / with PSS / over-gain PSS)
 
-#### React (Chapter 6)
-- [ ] PSS introduction — why it is needed
-- [ ] Lead-lag design interactive (T1, T2, Ks sliders)
-- [ ] Root locus vs PSS gain Ks
-- [ ] Optimal vs over-gain demonstration
-- [ ] Combined system eigenvalue dashboard
-- [ ] Theory panel: full A matrix with AVR + PSS states
+#### React (Chapter 6) — target: 7 tabs
+- [ ] **Phase Portrait tab** (◐) — show basin of attraction restoration with PSS
+- [ ] **Time Domain tab** (∿) — three overlays: no-PSS / tuned-PSS / over-gain-PSS
+- [ ] **Pole Map tab** (×) — show damping recovery as Ks increases;
+      over-gain instability boundary
+- [ ] **Bifurcation tab** (⊕) — Ks (PSS gain) as parameter;
+      show optimal Ks that maximises ζ before over-gain destabilises
+- [ ] **System tab** (Σ) — full A matrix with AVR + PSS states
+- [ ] **Control tab** (⚙) — T1, T2, Ks interactive; phase-lead design widget
+- [ ] **Theory tab** (∂) — full A matrix with all control states,
+      phase-lead design rationale
 
 ---
 
@@ -251,14 +319,18 @@ Af = forcing amplitude
       (2nd and 6th order), frequency sweep, amplitude spectrum,
       resonance identification, forced vs free response comparison
 
-#### React (Chapter 7)
-- [ ] Forced vs free oscillation introduction
-- [ ] Interactive frequency sweep (Ωf slider, watch resonance)
-- [ ] Amplitude vs frequency plot with resonance peak marker
-- [ ] Phase response at resonance
-- [ ] Practical context: subsynchronous oscillations, cyber-attacks
-      on power systems
-- [ ] Theory panel: steady-state amplitude formula, Q-factor
+#### React (Chapter 7) — target: 6 tabs
+- [ ] **Phase Portrait tab** (◐) — show limit-cycle-like closed orbit
+      at resonance (forced, not autonomous); contrast with free decay
+- [ ] **Time Domain tab** (∿) — sinusoidal steady-state; toggle
+      forced vs free; Ωf slider updates in real time
+- [ ] **Bode tab** (〜) — |δ(jΩ)| frequency response; resonance peak
+      at ωn; Q-factor annotation
+- [ ] **Nyquist tab** (○) — Nyquist diagram of linearized SMIB TF
+- [ ] **Bifurcation tab** (⊕) — Ωf as "bifurcation" parameter →
+      amplitude vs Ωf (resonance curve); sweep Af and D
+- [ ] **Theory tab** (∂) — steady-state amplitude formula, Q-factor,
+      forced vs free response distinction
 
 ---
 
@@ -294,13 +366,21 @@ States: [δ1, Δω1, δ2, Δω2] — 4th order
       modes, participation factors, PSS placement effectiveness,
       time-domain inter-area oscillation
 
-#### React (Chapter 8)
-- [ ] Two-machine diagram interactive
-- [ ] Mode shape visualisation (phasors per machine per mode)
-- [ ] Participation factor heat-map
-- [ ] Effect of Xtie (tie-line strength) on inter-area mode frequency
-- [ ] PSS placement — which machine to put it on?
-- [ ] Theory panel: participation factors formula, mode shapes
+#### React (Chapter 8) — target: 7 tabs
+- [ ] **Phase Portrait tab** (◐) — projected onto (δ1−δ2, Δω1−Δω2)
+      relative angle plane; show inter-area vs local mode trajectories
+- [ ] **Time Domain tab** (∿) — δ1, δ2, Δω1, Δω2 simultaneously;
+      inter-area oscillation visible as slow beat between machines
+- [ ] **Pole Map tab** (×) — 4 eigenvalues; inter-area pair (low freq)
+      + local pair (higher freq)
+- [ ] **Bifurcation tab** (⊕) — Xtie as bifurcation parameter;
+      inter-area mode frequency vs tie-line strength
+- [ ] **System tab** (Σ) — 4×4 A matrix; participation factor
+      heat-map (states × modes); mode-shape phasors per machine
+- [ ] **Control tab** (⚙) — PSS placement: which machine maximises
+      damping? Show participation factors driving the choice
+- [ ] **Theory tab** (∂) — participation factors formula, mode shapes,
+      tie-line power equation
 
 ---
 
@@ -312,14 +392,13 @@ experience with progress tracking.
 ### Tasks
 
 #### React
-- [~] `PowerSystems.jsx` — top-level page with chapter list and
-       chapter viewer
-- [ ] Chapter progress indicator (breadcrumbs + % complete)
+- [x] `PowerSystems.jsx` — page routing wired into App.jsx
+- [x] App.jsx: "Power Systems" nav entry + route + home card
+- [ ] Chapter selector — sidebar or top breadcrumb with chapter list
 - [ ] "Next" / "Previous" buttons between chapters
-- [ ] Chapter prerequisite locking (Ch.2 unlocks after Ch.1)
-- [ ] Theory panel drawer (collapsible, per chapter)
-- [ ] Equation rendering (MathJax or KaTeX)
-- [ ] App.jsx: add "Power Systems" nav entry + route
+- [ ] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
+- [ ] Equation rendering (MathJax or KaTeX) for theory panels
+- [ ] Hopf / saddle-node stability indicator in header (like NonlinearSystem's Hopf badge)
 
 ---
 
@@ -365,5 +444,5 @@ python_scripts/
   ps_two_machine.py           Phase 8  [ ]
 
 src/pages/
-  PowerSystems.jsx             Phase 9  [~]
+  PowerSystems.jsx             Phase 1 shell [x] · Phases 2–8 [ ]
 ```

@@ -452,24 +452,21 @@ Ks = (E'·V / Xs)·cos(δ0)   [synchronising coefficient]
 - [x] Power-Angle Curve tab — Pe(δ) curve with operating points
 - [x] Time Domain tab — nonlinear RK4 fault simulation, adjustable clear time
 - [x] Theory tab — equations, A matrix derivation, parameter influence table
-- [ ] **Phase Portrait tab** (◐) — (δ, Δω) plane with:
-      - Vector field (arrow grid)
-      - 6–8 trajectories from different initial conditions (RK4)
-      - Stable equilibrium: filled dot; saddle point: open circle
-      - Separatrix: highlighted trajectory through saddle manifold
-      - Fault trajectory overlay (same RK4 as Time Domain tab)
-- [ ] **Bifurcation tab** (⊕) — Pm as bifurcation parameter:
-      - δ0(Pm) and δu(Pm) curves on same axes → they meet at Pm=Pmax (saddle-node)
-      - ωn(Pm) and ζ(Pm) curves showing mode weakening as loading increases
-      - Vertical marker at current Pm value
-- [ ] **System tab** (Σ) — move power-angle curve here + add:
-      - A matrix entries table with current numerical values
-      - Modal summary: ωn, ζ, σ, τ, fd
-      - Synchronising and damping torque decomposition
-      - Controllability Mc = [B|AB] and rank (from Pm input) — Appendix B §B.6
-      - Observability Oc = [C; CA] and rank (from Δω output)
-      - Eigenvalue sensitivity bar chart (H, D, Xs, Pm, E') — Appendix B §B.9
-      - H₂ norm ‖TΔω/Pm‖₂ as frequency quality index — Appendix B §B.7
+- [x] **Phase Portrait tab** (◐) — (δ, Δω) plane with:
+      - Vector field (arrow grid 15×11)
+      - 6 trajectories from spread ICs (blue=stable, amber=escaped)
+      - Stable equilibrium: filled green dot; saddle: open red circle
+      - Separatrix: backward-integrated stable manifold (2 branches, red dashed)
+      - Fault trajectory overlay (orange, tcl=0.1 s)
+- [x] **Bifurcation tab** (⊕) — Pm as bifurcation parameter:
+      - Top panel: δ0(Pm) blue + δu(Pm) red dashed, saddle-node point at Pmax
+      - Bottom panel: ωn(Pm) amber + ζ(Pm) green dashed (dual Y-axes)
+      - Vertical orange marker at current Pm value
+- [x] **System tab** (Σ) — structured 4-card layout:
+      - State-Space card: A (2×2), B (Pm input) with numeric entries
+      - Modal Analysis card: ωn, fn, ζ, σ, ωd, τ, Ks, M, H₂ norm, Pmax, security margin
+      - Controllability &amp; Observability card: Mc=[B|AB], Oc=[C;CA], det+rank
+      - Eigenvalue Sensitivity card: numerical ±1% bar chart for H, D, Xs, Pm, E′
 
 ---
 

@@ -19,11 +19,14 @@ describe('PowerSystems', () => {
     expect(screen.getByText('Pm')).toBeInTheDocument()
   })
 
-  it('renders all four tab buttons', () => {
+  it('renders all seven tab buttons', () => {
     render(<PowerSystems />)
+    expect(screen.getByRole('button', { name: /Phase Portrait/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Power-Angle Curve/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Pole Map/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Time Domain/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Bifurcation/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /System/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Theory/i })).toBeInTheDocument()
   })
 
@@ -55,5 +58,30 @@ describe('PowerSystems', () => {
     render(<PowerSystems />)
     await user.click(screen.getByRole('button', { name: /Time Domain/i }))
     expect(screen.getByText(/Fault clear time/i)).toBeInTheDocument()
+  })
+
+  it('switches to Phase Portrait tab and renders equilibrium labels', async () => {
+    const user = userEvent.setup()
+    render(<PowerSystems />)
+    await user.click(screen.getByRole('button', { name: /Phase Portrait/i }))
+    // SVG text labels for δ₀ and δu appear in the phase portrait
+    expect(screen.getAllByText(/δ₀=/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/δu=/).length).toBeGreaterThan(0)
+  })
+
+  it('switches to Bifurcation tab and shows saddle-node annotation', async () => {
+    const user = userEvent.setup()
+    render(<PowerSystems />)
+    await user.click(screen.getByRole('button', { name: /Bifurcation/i }))
+    expect(screen.getByText(/saddle-node/i)).toBeInTheDocument()
+    expect(screen.getByText(/Pmax=/i)).toBeInTheDocument()
+  })
+
+  it('switches to System tab and shows modal analysis section', async () => {
+    const user = userEvent.setup()
+    render(<PowerSystems />)
+    await user.click(screen.getByRole('button', { name: /System/i }))
+    expect(screen.getByText('Modal Analysis')).toBeInTheDocument()
+    expect(screen.getByText(/Controllability/i)).toBeInTheDocument()
   })
 })

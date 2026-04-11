@@ -740,4 +740,110 @@ function TheoryPanel8({ sys }) {
   );
 }
 
-// === CH8 MAIN EXPORT BELOW ===
+// ═══════════════════════════════════════════════════════════════════
+//  CH8 MAIN COMPONENT
+// ═══════════════════════════════════════════════════════════════════
+export default function Ch8() {
+  const [params, setParams] = useState(DEFAULTS8);
+  const [activeTab, setTab] = useState("pole-map8");
+  const sys = useMemo(() => computeTwoMachine(params), [
+    params.H1, params.H2, params.D1, params.D2,
+    params.Xtie, params.Ptie, params.E1, params.E2, params.f0,
+  ]);
+  const setP = (k, v) => setParams(p => ({ ...p, [k]: v }));
+  const ACCENT = K.green;
+
+  const badge = (label, val, col) => (
+    <div key={label} style={{ background:K.card, border:`1px solid ${K.border}`,
+      borderRadius:4, padding:"2px 10px", fontSize:11, display:"inline-flex",
+      gap:6, alignItems:"center" }}>
+      <span style={{color:K.muted}}>{label}</span>
+      <span style={{color:col, fontWeight:600}}>{val}</span>
+    </div>
+  );
+
+  return (
+    <div style={{ background:K.bg, color:K.text, fontFamily:"monospace",
+      minHeight:"100vh", padding:16 }}>
+      {/* HEADER */}
+      <div style={{ background:K.surf, border:`1px solid ${K.border}`,
+        borderRadius:6, padding:"10px 16px", marginBottom:12 }}>
+        <div style={{color:K.muted,fontSize:11}}>Power Systems · Chapter 8</div>
+        <div style={{color:K.white,fontSize:16,fontWeight:700,marginBottom:6}}>
+          Two-Machine System — Inter-Area Modes
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {sys ? <>
+            {badge("fn_ia", `${f2(sys.freq_ia)} Hz`, K.orange)}
+            {badge("ζ_ia", f3(sys.zeta_ia), sys.zeta_ia>0.05?K.green:K.red)}
+            {badge("Ks₁₂", f3(sys.Ks12), K.amber)}
+            {badge("δ₁₂₀", `${f1(sys.delta12_0*180/Math.PI)}°`, K.blue)}
+            <div style={{background:K.green+"22",border:`1px solid ${K.green}`,
+              borderRadius:4,padding:"2px 10px",fontSize:11,color:K.green,fontWeight:600}}>
+              STABLE
+            </div>
+          </> : (
+            <div style={{color:K.red,fontWeight:600,fontSize:12}}>
+              NO EQUILIBRIUM (Ptie ≥ Pmax={f2((1.05*1.05/params.Xtie))})
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* SLIDERS */}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(6,1fr)",
+        gap:8, marginBottom:12 }}>
+        {PARAMS8.map(({ k, label, desc, min, max, step, col }) => (
+          <div key={k} style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:6, padding:"8px 10px" }}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+              <span style={{color:col,fontWeight:700,fontSize:13}}>{label}</span>
+              <span style={{color:K.text,fontSize:12}}>{f2(params[k])}</span>
+            </div>
+            <input type="range" min={min} max={max} step={step}
+              value={params[k]} onChange={e=>setP(k,+e.target.value)}
+              style={{width:"100%",accentColor:col}}/>
+            <div style={{color:K.muted,fontSize:9,marginTop:2}}>{desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* TAB BAR */}
+      <div style={{ display:"flex", gap:4, marginBottom:12, flexWrap:"wrap" }}>
+        {TABS8.map(({ id, label, glyph }) => {
+          const active = activeTab === id;
+          return (
+            <button key={id} onClick={() => setTab(id)} style={{
+              background: active ? K.surf : "transparent",
+              border: `1px solid ${active ? ACCENT : K.border}`,
+              color: active ? ACCENT : K.muted,
+              borderRadius:4, padding:"4px 14px", fontSize:11,
+              cursor:"pointer", fontFamily:"inherit",
+              borderBottom: active ? `2px solid ${ACCENT}` : `1px solid ${K.border}`,
+            }}>
+              {glyph} {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* CONTENT */}
+      <div style={{ background:K.surf, border:`1px solid ${K.border}`,
+        borderRadius:6, minHeight:400 }}>
+        {!sys ? (
+          <div style={{padding:24,color:K.red}}>
+            No equilibrium — reduce Ptie or Xtie.
+          </div>
+        ) : activeTab==="pole-map8"        ? <PoleMap8        sys={sys} params={params}/>
+          : activeTab==="time-domain8"     ? <TimeDomain8     sys={sys} params={params}/>
+          : activeTab==="phase-portrait8"  ? <PhasePortrait8  sys={sys} params={params}/>
+          : activeTab==="bifurcation8"     ? <BifurcationPanel8 sys={sys} params={params}/>
+          : activeTab==="system8"          ? <SystemPanel8    sys={sys} params={params}/>
+          : activeTab==="control8"         ? <ControlPanel8   sys={sys} params={params}/>
+          : activeTab==="theory8"          ? <TheoryPanel8    sys={sys} params={params}/>
+          : null
+        }
+      </div>
+    </div>
+  );
+}

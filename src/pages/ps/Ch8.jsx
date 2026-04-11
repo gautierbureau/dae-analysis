@@ -354,4 +354,108 @@ function TimeDomain8({ sys, params }) {
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT  (relative angle δ₁₂ vs Δω₁₂)
+// ═══════════════════════════════════════════════════════════════════
+function PhasePortrait8({ sys, params }) {
+  const data = useMemo(()=>simulate8(params,sys,1,0.15,30),
+    [params.H1,params.H2,params.D1,params.D2,params.Xtie,params.Ptie]);
+  const W=540, H=320, ml=56, mr=16, mt=16, mb=36;
+  const allD=data.map(d=>d.delta12*180/Math.PI).filter(isFinite);
+  const allO=data.map(d=>d.domega12).filter(isFinite);
+  const dMin=Math.min(...allD)-1, dMax=Math.max(...allD)+1;
+  const oMin=Math.min(...allO)-0.02, oMax=Math.max(...allO)+0.02;
+  const px=v=>ml+lin(v,dMin,dMax,0,W-ml-mr);
+  const py=v=>mt+lin(v,oMax,oMin,0,H-mt-mb);
+  const eq12=(sys.delta1_0-sys.delta2_0)*180/Math.PI;
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,display:"flex",gap:12,flexWrap:"wrap",alignItems:"center"}}>
+        <span style={{color:K.text,fontSize:12,fontWeight:600}}>Inter-Area Phase Plane (δ₁₂ vs Δω₁₂)</span>
+        <span style={{background:K.card,border:`1px solid ${K.border}`,borderRadius:4,padding:"2px 8px",fontSize:11,color:K.green}}>
+          Spiral to equilibrium = inter-area mode decay
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={W-ml-mr} height={H-mt-mb} fill={K.bg} opacity={0.5}/>
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.border} strokeWidth={1}/>
+        <line x1={px(eq12)} y1={mt} x2={px(eq12)} y2={H-mb} stroke={K.border} strokeWidth={1} strokeDasharray="4,3"/>
+        <path d={svgPath(data,d=>px(d.delta12*180/Math.PI),d=>py(d.domega12))} fill="none" stroke={K.orange} strokeWidth={1.8}/>
+        <circle cx={px(eq12)} cy={py(0)} r={5} fill={K.green} stroke={K.bg} strokeWidth={1.5}/>
+        <text x={px(eq12)+7} y={py(0)-6} fill={K.green} fontSize={10}>δ₁₂₀={f1(eq12)}°</text>
+        <text x={W/2} y={H-4} textAnchor="middle" fill={K.muted} fontSize={10}>Inter-area angle δ₁₂ = δ₁−δ₂ [°]</text>
+        <text x={12} y={H/2} textAnchor="middle" fill={K.muted} fontSize={10} transform={`rotate(-90,12,${H/2})`}>Relative speed Δω₁₂ [rad/s]</text>
+        <text x={ml+6} y={mt+12} fill={K.orange} fontSize={9}>Spiral → equilibrium (inter-area mode decays)</text>
+      </svg>
+      <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:11,color:K.muted,lineHeight:1.6}}>
+        <strong style={{color:K.text}}>Key insight:</strong> The relative-angle plane removes the COI drift.
+        The inward spiral shows the inter-area mode decaying as energy is dissipated by damping.
+        Weaker tie-line (larger Xtie) → smaller ωn_ia → slower spiral.
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION PANEL  — fn_ia and ζ_ia vs Xtie
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPanel8({ sys, params }) {
+  const sweep = useMemo(()=>{
+    const pts=[];
+    for(let xt=0.1; xt<=3.0; xt+=0.04){
+      const s=computeTwoMachine({...params,Xtie:xt});
+      if(s) pts.push({Xtie:xt,fn:s.freq_ia,zeta:s.zeta_ia,sigma:-s.ia.re});
+    }
+    return pts;
+  },[params.H1,params.H2,params.D1,params.D2,params.Ptie]);
+
+  const W=640, Hf=140, Hz_=130, ml=52, mr=20, mt=14, mb=28, pw=W-ml-mr;
+  const fnMax=Math.max(...sweep.map(p=>p.fn),0.5)+0.2;
+  const ztMax=Math.max(...sweep.map(p=>p.zeta),0.1)+0.02;
+  const pxX=xt=>ml+lin(xt,0.1,3.0,0,pw);
+  const pyF=v=>mt+lin(v,fnMax,0,0,Hf-mt-mb);
+  const pyZ=v=>mt+lin(v,ztMax,0,0,Hz_-mt-mb);
+  const curXt=params.Xtie;
+  const fnPath=svgPath(sweep,p=>pxX(p.Xtie),p=>pyF(p.fn));
+  const ztPath=svgPath(sweep,p=>pxX(p.Xtie),p=>pyZ(p.zeta));
+  const xtTicks=[0.5,1.0,1.5,2.0,2.5,3.0];
+
+  return (
+    <div style={{padding:12}}>
+      <div style={{marginBottom:6,color:K.text,fontSize:12,fontWeight:600}}>
+        Eigenvalue Loci — Xtie Sweep: Inter-Area Mode vs Tie-Line Strength
+      </div>
+      {/* fn vs Xtie */}
+      <svg viewBox={`0 0 ${W} ${Hf}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4,marginBottom:3}}>
+        <rect x={ml} y={mt} width={pw} height={Hf-mt-mb} fill={K.bg} opacity={0.5}/>
+        {[0,0.5,1.0,1.5].filter(v=>v<=fnMax).map(v=><line key={v} x1={ml} y1={pyF(v)} x2={ml+pw} y2={pyF(v)} stroke={K.border} strokeWidth={1}/>)}
+        {[0,0.5,1.0,1.5].filter(v=>v<=fnMax).map(v=><text key={v} x={ml-4} y={pyF(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>)}
+        <path d={fnPath} fill="none" stroke={K.orange} strokeWidth={2}/>
+        <line x1={pxX(curXt)} y1={mt} x2={pxX(curXt)} y2={Hf-mb} stroke={K.purple} strokeWidth={1.5} strokeDasharray="4,3"/>
+        {xtTicks.map(xt=><text key={xt} x={pxX(xt)} y={Hf-5} textAnchor="middle" fill={K.muted} fontSize={9}>{xt}</text>)}
+        <text x={12} y={Hf/2} textAnchor="middle" fill={K.orange} fontSize={9} transform={`rotate(-90,12,${Hf/2})`}>fn [Hz]</text>
+        <text x={pxX(curXt)+4} y={mt+11} fill={K.purple} fontSize={9}>Xtie={f2(curXt)}</text>
+      </svg>
+      {/* ζ vs Xtie */}
+      <svg viewBox={`0 0 ${W} ${Hz_}`} style={{width:"100%",display:"block",background:K.grid,borderRadius:4}}>
+        <rect x={ml} y={mt} width={pw} height={Hz_-mt-mb} fill={K.bg} opacity={0.5}/>
+        <line x1={ml} y1={pyZ(0.05)} x2={ml+pw} y2={pyZ(0.05)} stroke={K.green} strokeWidth={1} strokeDasharray="3,3"/>
+        {[0,0.05,0.1,0.15].filter(v=>v<=ztMax).map(v=><line key={v} x1={ml} y1={pyZ(v)} x2={ml+pw} y2={pyZ(v)} stroke={K.border} strokeWidth={1}/>)}
+        {[0,0.05,0.1,0.15].filter(v=>v<=ztMax).map(v=><text key={v} x={ml-4} y={pyZ(v)+4} textAnchor="end" fill={K.muted} fontSize={9}>{v}</text>)}
+        <path d={ztPath} fill="none" stroke={K.teal} strokeWidth={2}/>
+        <line x1={pxX(curXt)} y1={mt} x2={pxX(curXt)} y2={Hz_-mb} stroke={K.purple} strokeWidth={1.5} strokeDasharray="4,3"/>
+        {xtTicks.map(xt=><text key={xt} x={pxX(xt)} y={Hz_-5} textAnchor="middle" fill={K.muted} fontSize={9}>{xt}</text>)}
+        <text x={12} y={Hz_/2} textAnchor="middle" fill={K.teal} fontSize={9} transform={`rotate(-90,12,${Hz_/2})`}>ζ_ia</text>
+        <text x={W/2} y={Hz_-3} textAnchor="middle" fill={K.muted} fontSize={9}>Tie-line reactance Xtie [p.u.]</text>
+        <text x={pxX(1.5)} y={pyZ(0.05)-5} fill={K.green} fontSize={8}>5% damping target</text>
+      </svg>
+      <div style={{marginTop:8,background:K.dim,border:`1px solid ${K.border}`,borderRadius:4,padding:"8px 12px",fontSize:11,color:K.muted,lineHeight:1.6}}>
+        <strong style={{color:K.text}}>Insight:</strong> Weaker tie-line (larger Xtie) → lower fn (slower inter-area oscillation).
+        Damping ratio ζ stays nearly constant as Xtie varies — the PSS must be tuned independently.
+        If ζ &lt; 0.05 (red zone), a PSS is needed to restore damping.
+      </div>
+    </div>
+  );
+}
+
 // === COMPONENTS APPENDED BELOW ===

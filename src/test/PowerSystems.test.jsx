@@ -90,8 +90,9 @@ describe('PowerSystems', () => {
 
   // ── Phase 9: Navigation & Progression ──────────────────────────────
 
-  it('shows all eight chapter nav buttons', () => {
+  it('shows all nine chapter nav buttons', () => {
     render(<PowerSystems />)
+    expect(screen.getByRole('button', { name: /Ch\.0/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Ch\.1/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Ch\.2/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Ch\.3/i })).toBeInTheDocument()
@@ -102,9 +103,9 @@ describe('PowerSystems', () => {
     expect(screen.getByRole('button', { name: /Ch\.8/i })).toBeInTheDocument()
   })
 
-  it('shows visited progress counter starting at 1/8', () => {
+  it('shows visited progress counter starting at 1/9', () => {
     render(<PowerSystems />)
-    expect(screen.getByText(/1\/8 chapters visited/i)).toBeInTheDocument()
+    expect(screen.getByText(/1\/9 chapters visited/i)).toBeInTheDocument()
   })
 
   it('shows Next button on Ch.1 (first chapter)', () => {
@@ -112,11 +113,10 @@ describe('PowerSystems', () => {
     expect(screen.getByRole('button', { name: /Flux Decay →/i })).toBeInTheDocument()
   })
 
-  it('does not show Prev button on first chapter', () => {
+  it('shows Prev button to Mode Atlas on Ch.1 (ch0 precedes ch1)', () => {
     render(<PowerSystems />)
-    // No prev button with ← on Ch.1
-    const prevButtons = screen.queryAllByRole('button', { name: /←/ })
-    expect(prevButtons.length).toBe(0)
+    // Ch.0 (Mode Atlas) precedes Ch.1, so a ← Mode Atlas prev button is shown
+    expect(screen.getByRole('button', { name: /← Mode Atlas/i })).toBeInTheDocument()
   })
 
   it('navigates to Ch.2 via Next and shows correct content', async () => {
@@ -131,7 +131,7 @@ describe('PowerSystems', () => {
     const user = userEvent.setup()
     render(<PowerSystems />)
     await user.click(screen.getByRole('button', { name: /Flux Decay →/i }))
-    expect(screen.getByText(/2\/8 chapters visited/i)).toBeInTheDocument()
+    expect(screen.getByText(/2\/9 chapters visited/i)).toBeInTheDocument()
   })
 
   it('shows Prev button after navigating to Ch.2', async () => {

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import TaxonomyPage from './ps/TaxonomyPage.jsx';
 import Ch2 from './ps/Ch2.jsx';
 import Ch3 from './ps/Ch3.jsx';
 import Ch4 from './ps/Ch4.jsx';
@@ -45,6 +46,7 @@ const TABS = [
 
 // All chapters with prerequisite locking
 const CHAPTERS = [
+  { id:'ch0', label:'Ch.0 — Mode Atlas',             short:'Mode Atlas',       prereq:[]        },
   { id:'ch1', label:'Ch.1 — 2nd Order Classical',   short:'SMIB 2nd',        prereq:[]        },
   { id:'ch2', label:'Ch.2 — 3rd Order Flux Decay',  short:'Flux Decay',      prereq:['ch1']   },
   { id:'ch3', label:'Ch.3 — 6th Order Salient Pole',short:'6th Order',       prereq:['ch2']   },
@@ -2155,6 +2157,7 @@ export default function PowerSystems() {
         {activeTab === "theory"         && <TheoryPanel        sys={sys} params={params} />}
       </div>
       </>)}
+      {chapter === 'ch0' && <TaxonomyPage goTo={goTo} />}
       {chapter === 'ch2' && <Ch2 />}
       {chapter === 'ch3' && <Ch3 />}
       {chapter === 'ch4' && <Ch4 />}

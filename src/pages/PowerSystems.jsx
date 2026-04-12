@@ -2125,6 +2125,22 @@ export default function PowerSystems() {
             </button>
           );
         })}
+        {/* Stability indicator — like NonlinearSystem's Hopf badge */}
+        <div style={{ marginLeft:"auto", padding:"0 18px", display:"flex", alignItems:"center", gap:8, fontSize:10 }}>
+          {sys ? (
+            sys.zeta < 0 ? (
+              <span style={{ color:K.red, fontWeight:700 }}>● UNSTABLE</span>
+            ) : params.Pm >= sys.Pmax * 0.98 ? (
+              <span style={{ color:K.amber }}>⚠ near saddle-node (Pm ≈ Pmax)</span>
+            ) : sys.zeta < 0.05 ? (
+              <span style={{ color:K.amber }}>⚠ low damping  damp={sys.zeta.toFixed(3)}</span>
+            ) : (
+              <span style={{ color:K.green }}>● stable  damp={sys.zeta.toFixed(3)}</span>
+            )
+          ) : (
+            <span style={{ color:K.red }}>⊗ no equilibrium</span>
+          )}
+        </div>
       </div>
 
       {/* CONTENT */}

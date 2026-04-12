@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import Eq from '../components/Eq.jsx';
 import TaxonomyPage from './ps/TaxonomyPage.jsx';
 import Ch2 from './ps/Ch2.jsx';
 import Ch3 from './ps/Ch3.jsx';
@@ -1081,24 +1082,24 @@ function TheoryPanel({ sys, params }) {
   const j21 = 0, j22 = 1 / h_d + D / (2 * H), j23 = omega_s_val / (2 * H);
   const j31 = sys ? -(E_prime * V / Xs) * Math.cos(sys.delta0) : 0, j32 = 0, j33 = 1;
   const eqRows = [
-    ["States",           "δ (rotor angle),  Δω (speed deviation)"],
-    ["Swing eq.",        "dδ/dt  = Δω"],
-    ["",                 "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
-    ["Electrical power", "Pe = (E′·V / Xs)·sin(δ)"],
-    ["Inertia coeff M",  "M = 2H / ωs"],
-    ["Sync. coeff Ks",   "Ks = (E′·V/Xs)·cos(δ0)"],
-    ["A matrix",         "A = [[ 0, 1 ], [−Ks/M, −D/M]]"],
-    ["Natural freq ωn",  "ωn = √(Ks / M)"],
-    ["Damping ratio ζ",  "ζ  = D / (2·√(Ks·M))"],
-    ["Eigenvalues λ",    "λ = −D/(2M) ± j·√(Ks/M − (D/2M)²)"],
+    { label: "States",           tex: String.raw`\delta\text{ (rotor angle)},\quad \Delta\omega\text{ (speed dev.)}` },
+    { label: "Swing eq.",        tex: String.raw`\frac{d\delta}{dt} = \Delta\omega` },
+    { label: "",                 tex: String.raw`\frac{d\Delta\omega}{dt} = \frac{\omega_s}{2H}\!\left(P_m - P_e - \frac{D\,\Delta\omega}{\omega_s}\right)` },
+    { label: "Elec. power",      tex: String.raw`P_e = \frac{E'V}{X_s}\sin\delta` },
+    { label: "Inertia M",        tex: String.raw`M = \frac{2H}{\omega_s}` },
+    { label: "Sync. coeff.",     tex: String.raw`K_s = \frac{E'V}{X_s}\cos\delta_0` },
+    { label: "A matrix",         tex: String.raw`\mathbf{A} = \begin{bmatrix}0&1\\-K_s/M&-D/M\end{bmatrix}` },
+    { label: "Natural freq.",    tex: String.raw`\omega_n = \sqrt{K_s/M}` },
+    { label: "Damping ratio",    tex: String.raw`\zeta = \dfrac{D}{2\sqrt{K_s M}}` },
+    { label: "Eigenvalues",      tex: String.raw`\lambda = -\tfrac{D}{2M} \pm j\sqrt{\tfrac{K_s}{M} - \!\left(\tfrac{D}{2M}\right)^{\!2}}` },
   ];
 
   const influences = [
-    { p:"H ↑",   e:"M ↑  →  ωn ↓, ζ ↓",  d:"Higher inertia slows both frequency and damping", c:K.amber  },
-    { p:"D ↑",   e:"ζ ↑ (only)",            d:"Damping only affects ζ, not ωn",                 c:K.green  },
-    { p:"Xs ↑",  e:"Ks ↓  →  ωn ↓, ζ ↓",  d:"Weaker coupling reduces synchronising torque",    c:K.orange },
-    { p:"Pm ↑",  e:"δ0 ↑  →  Ks ↓",        d:"Higher loading pushes δ0 toward 90°, reducing Ks",c:K.red   },
-    { p:"E′ ↑",  e:"Ks ↑  →  ωn ↑, ζ ↑",  d:"Higher excitation increases synchronising torque",c:K.purple },
+    { p: String.raw`H\uparrow`,   e: String.raw`M\uparrow \Rightarrow \omega_n\downarrow,\;\zeta\downarrow`,  d:"Higher inertia slows both frequency and damping", c:K.amber  },
+    { p: String.raw`D\uparrow`,   e: String.raw`\zeta\uparrow\text{ (only)}`,            d:"Damping only affects ζ, not ωn",                 c:K.green  },
+    { p: String.raw`X_s\uparrow`, e: String.raw`K_s\downarrow \Rightarrow \omega_n\downarrow,\;\zeta\downarrow`,  d:"Weaker coupling reduces synchronising torque",    c:K.orange },
+    { p: String.raw`P_m\uparrow`, e: String.raw`\delta_0\uparrow \Rightarrow K_s\downarrow`,        d:"Higher loading pushes δ₀ toward 90°, reducing Ks",c:K.red   },
+    { p: String.raw`E'\uparrow`,  e: String.raw`K_s\uparrow \Rightarrow \omega_n\uparrow,\;\zeta\uparrow`,  d:"Higher excitation increases synchronising torque",c:K.purple },
   ];
 
   return (
@@ -1109,14 +1110,16 @@ function TheoryPanel({ sys, params }) {
           Model Equations
         </div>
         <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, overflow:"hidden" }}>
-          {eqRows.map(([label, eq], i) => (
-            <div key={i} style={{ display:"grid", gridTemplateColumns:"160px 1fr",
+          {eqRows.map(({ label, tex }, i) => (
+            <div key={i} style={{ display:"grid", gridTemplateColumns:"130px 1fr",
               borderBottom: i < eqRows.length-1 ? `1px solid ${K.border}` : "none",
-              padding:"9px 14px", background: i%2===0 ? "transparent" : K.surf }}>
+              padding:"9px 14px", background: i%2===0 ? "transparent" : K.surf,
+              alignItems:"center" }}>
               <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.08em",
                 textTransform:"uppercase", paddingTop:1 }}>{label}</div>
-              <div style={{ color:K.teal, fontSize:11, fontFamily:"monospace",
-                whiteSpace:"pre" }}>{eq}</div>
+              <div style={{ color:K.teal }}>
+                <Eq>{tex}</Eq>
+              </div>
             </div>
           ))}
         </div>
@@ -1130,10 +1133,13 @@ function TheoryPanel({ sys, params }) {
           {influences.map(({ p, e, d, c }) => (
             <div key={p} style={{ background:K.card, border:`1px solid ${c}33`,
               borderRadius:6, padding:"10px 14px" }}>
-              <div style={{ display:"flex", alignItems:"baseline", gap:12, marginBottom:4 }}>
-                <span style={{ color:c, fontWeight:700, fontSize:14,
-                  fontFamily:"monospace", minWidth:36 }}>{p}</span>
-                <span style={{ color:K.white, fontSize:12, fontFamily:"monospace" }}>{e}</span>
+              <div style={{ display:"flex", alignItems:"center", gap:16, marginBottom:4 }}>
+                <span style={{ color:c, minWidth:40 }}>
+                  <Eq>{p}</Eq>
+                </span>
+                <span style={{ color:K.white }}>
+                  <Eq>{e}</Eq>
+                </span>
               </div>
               <div style={{ color:K.muted, fontSize:10 }}>{d}</div>
             </div>
@@ -1181,30 +1187,28 @@ function TheoryPanel({ sys, params }) {
               ODE form (substituted) vs DAE form (explicit Pe)
             </div>
             {[
-              ["ODE — 2 states",  "x = [δ, Δω]ᵀ"],
-              ["",                "Pe substituted: Pe = (E′V/Xs)·sin(δ)"],
-              ["",                "Works only when Xs is constant"],
-              ["DAE — 3 states",  "x = [δ, Δω, Pe]ᵀ"],
-              ["Differential",    "dδ/dt = Δω"],
-              ["Differential",    "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
-              ["Algebraic",       "0 = Pe − (E′V/Xs)·sin(δ)"],
-              ["Mass matrix",     "M_dae = diag(1, 1, 0)"],
-              ["",                "zeros mark algebraic rows"],
-              ["Why DAE?",        "3rd+ order: E′q is a state → Xs_eff varies →"],
-              ["",                "Pe = (E′q·V/X′d)·sin(δ) cannot be pre-substituted"],
-            ].map(([lbl, txt], i) => (
+              { lbl:"ODE — 2 states",  tex: String.raw`\mathbf{x}=[\delta,\Delta\omega]^\top`,       col:K.blue   },
+              { lbl:"",               tex: String.raw`P_e\text{ substituted: }P_e=\tfrac{E'V}{X_s}\sin\delta`, col:K.teal },
+              { lbl:"",               tex: String.raw`\text{works only when }X_s\text{ is constant}`, col:K.muted  },
+              { lbl:"DAE — 3 states", tex: String.raw`\mathbf{x}=[\delta,\Delta\omega,P_e]^\top`,     col:K.green  },
+              { lbl:"Differential",   tex: String.raw`\frac{d\delta}{dt}=\Delta\omega`,                col:K.teal   },
+              { lbl:"Differential",   tex: String.raw`\frac{d\Delta\omega}{dt}=\frac{\omega_s}{2H}\!\left(P_m-P_e-\frac{D\Delta\omega}{\omega_s}\right)`, col:K.teal },
+              { lbl:"Algebraic",      tex: String.raw`0=P_e-\tfrac{E'V}{X_s}\sin\delta`,              col:K.red    },
+              { lbl:"Mass matrix",    tex: String.raw`\mathbf{M}_\text{dae}=\mathrm{diag}(1,1,0)`,    col:K.amber  },
+              { lbl:"",               tex: String.raw`\text{zeros mark algebraic rows}`,               col:K.muted  },
+              { lbl:"Why DAE?",       tex: String.raw`E'_q\text{ is a state}\Rightarrow X_{s,\text{eff}}\text{ varies}`, col:K.teal },
+              { lbl:"",               tex: String.raw`P_e=\tfrac{E'_q V}{X'_d}\sin\delta\text{ cannot be pre-substituted}`, col:K.muted },
+            ].map(({ lbl, tex, col }, i) => (
               <div key={i} style={{ display:"grid", gridTemplateColumns:"110px 1fr",
                 padding:"5px 0",
                 borderBottom: i < 10 ? `1px solid ${K.border}` : "none",
-                background: i % 2 === 0 ? "transparent" : `${K.surf}88` }}>
+                background: i % 2 === 0 ? "transparent" : `${K.surf}88`,
+                alignItems:"center" }}>
                 <span style={{ color:K.muted, fontSize:9, letterSpacing:"0.07em",
                   textTransform: lbl ? "uppercase" : "none", paddingTop:2 }}>{lbl}</span>
-                <span style={{ color: lbl === "DAE — 3 states" ? K.green
-                  : lbl === "ODE — 2 states" ? K.blue
-                  : lbl === "Algebraic" ? K.red
-                  : lbl === "Mass matrix" ? K.amber
-                  : K.teal, fontSize:10.5, fontFamily:"monospace",
-                  whiteSpace:"pre-wrap" }}>{txt}</span>
+                <span style={{ color: col, fontSize:10.5 }}>
+                  <Eq>{tex}</Eq>
+                </span>
               </div>
             ))}
           </div>
@@ -1218,19 +1222,23 @@ function TheoryPanel({ sys, params }) {
                 BDF1 at step n→n+1: solve F(xₙ₊₁)=0
               </div>
               {[
-                ["F₁", "= (δ − δₙ)/h − Δω = 0"],
-                ["F₂", "= (Δω−Δωₙ)/h − (ωs/2H)·(Pm−Pe−D·Δω/ωs) = 0"],
-                ["F₃", "= Pe − (E′V/Xs)·sin(δ) = 0"],
-              ].map(([lbl, eq]) => (
-                <div key={lbl} style={{ display:"flex", gap:10, padding:"5px 0",
-                  borderBottom:`1px solid ${K.border}` }}>
-                  <span style={{ color:K.purple, fontWeight:700, fontFamily:"monospace",
-                    fontSize:12, width:22 }}>{lbl}</span>
-                  <span style={{ color:K.teal, fontFamily:"monospace", fontSize:10.5 }}>{eq}</span>
+                { lbl:"F_1", tex: String.raw`\frac{\delta - \delta_n}{h} - \Delta\omega = 0` },
+                { lbl:"F_2", tex: String.raw`\frac{\Delta\omega-\Delta\omega_n}{h} - \frac{\omega_s}{2H}\!\left(P_m-P_e-\frac{D\Delta\omega}{\omega_s}\right)=0` },
+                { lbl:"F_3", tex: String.raw`P_e - \frac{E'V}{X_s}\sin\delta = 0` },
+              ].map(({ lbl, tex }) => (
+                <div key={lbl} style={{ display:"flex", gap:10, padding:"7px 0",
+                  borderBottom:`1px solid ${K.border}`, alignItems:"center" }}>
+                  <span style={{ color:K.purple, minWidth:22 }}>
+                    <Eq>{lbl}</Eq>
+                  </span>
+                  <span style={{ color:K.teal }}>
+                    <Eq>{tex}</Eq>
+                  </span>
                 </div>
               ))}
               <div style={{ marginTop:10, color:K.muted, fontSize:9.5, lineHeight:1.7 }}>
-                Jacobian J = ∂F/∂x at current δ₀  (h = {h_d} s shown):
+                Jacobian <Eq>{String.raw`\mathbf{J} = \partial\mathbf{F}/\partial\mathbf{x}`}</Eq> at current{" "}
+                <Eq>{String.raw`\delta_0`}</Eq> (h = {h_d} s shown):
               </div>
               <div style={{ background:K.bg, borderRadius:5, padding:"8px 10px",
                 fontFamily:"monospace", fontSize:10, color:K.text, marginTop:4, lineHeight:1.9 }}>

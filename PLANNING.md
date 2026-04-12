@@ -767,7 +767,7 @@ experience with progress tracking.
 - [x] Chapter selector — sidebar or top breadcrumb with chapter list
 - [x] "Next" / "Previous" buttons between chapters
 - [x] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
-- [ ] Equation rendering (MathJax or KaTeX) for theory panels
+- [x] Equation rendering (KaTeX) for theory panels
 - [x] Hopf / saddle-node stability indicator in header (like NonlinearSystem's Hopf badge)
 
 ---

@@ -765,8 +765,8 @@ experience with progress tracking.
 - [x] `PowerSystems.jsx` — page routing wired into App.jsx
 - [x] App.jsx: "Power Systems" nav entry + route + home card
 - [x] Chapter selector — sidebar or top breadcrumb with chapter list
-- [ ] "Next" / "Previous" buttons between chapters
-- [ ] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
+- [x] "Next" / "Previous" buttons between chapters
+- [x] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
 - [ ] Equation rendering (MathJax or KaTeX) for theory panels
 - [ ] Hopf / saddle-node stability indicator in header (like NonlinearSystem's Hopf badge)
 

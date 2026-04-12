@@ -42,6 +42,18 @@ const TABS = [
   { id:"theory",         label:"Theory",             glyph:"§"  },
 ];
 
+// All chapters with prerequisite locking
+const CHAPTERS = [
+  { id:'ch1', label:'Ch.1 — 2nd Order Classical',   short:'SMIB 2nd',        prereq:[]        },
+  { id:'ch2', label:'Ch.2 — 3rd Order Flux Decay',  short:'Flux Decay',      prereq:['ch1']   },
+  { id:'ch3', label:'Ch.3 — 6th Order Salient Pole',short:'6th Order',       prereq:['ch2']   },
+  { id:'ch4', label:'Ch.4 — TGOV1 Governor',        short:'Governor',        prereq:['ch1']   },
+  { id:'ch5', label:'Ch.5 — SEXS Exciter/AVR',      short:'Exciter/AVR',     prereq:['ch3']   },
+  { id:'ch6', label:'Ch.6 — Lead-Lag PSS',           short:'PSS',             prereq:['ch5']   },
+  { id:'ch7', label:'Ch.7 — Forced Oscillations',   short:'Forced Osc.',     prereq:['ch1']   },
+  { id:'ch8', label:'Ch.8 — Multi-Machine',         short:'Multi-Machine',   prereq:['ch1']   },
+];
+
 // ═══════════════════════════════════════════════════════════════════
 //  SMIB MATH
 // ═══════════════════════════════════════════════════════════════════
@@ -1108,6 +1120,28 @@ export default function PowerSystems() {
   const [params, setParams] = useState(DEFAULTS);
   const [activeTab, setTab] = useState("power-angle");
   const [chapter, setChapter] = useState('ch1');
+  const [visited, setVisited] = useState(() => new Set(['ch1']));
+
+  // Navigate to a chapter (marks it visited)
+  const goTo = (id) => {
+    const ch = CHAPTERS.find(c => c.id === id);
+    if (!ch) return;
+    const unlocked = ch.prereq.every(p => visited.has(p));
+    if (!unlocked) return;
+    setVisited(v => { const nv = new Set(v); nv.add(id); return nv; });
+    setChapter(id);
+  };
+
+  // Is a given chapter accessible?
+  const isUnlocked = (id) => {
+    const ch = CHAPTERS.find(c => c.id === id);
+    return ch ? ch.prereq.every(p => visited.has(p)) : false;
+  };
+
+  // Prev / Next in the ordered chapter list
+  const chIdx   = CHAPTERS.findIndex(c => c.id === chapter);
+  const prevCh  = chIdx > 0 ? CHAPTERS[chIdx - 1] : null;
+  const nextCh  = chIdx < CHAPTERS.length - 1 ? CHAPTERS[chIdx + 1] : null;
 
   const setP = (k, v) => setParams(p => {
     const next = { ...p, [k]: +v };
@@ -1139,25 +1173,36 @@ export default function PowerSystems() {
       <div style={{
         background: K.bg, borderBottom: `1px solid ${K.border}`,
         padding: "5px 20px", display: "flex", gap: 6, flexShrink: 0,
+        alignItems: "center", flexWrap: "wrap",
       }}>
-        {[
-          { id: 'ch1', label: 'Ch.1 — 2nd Order Classical' },
-          { id: 'ch2', label: 'Ch.2 — 3rd Order Flux Decay' },
-          { id: 'ch3', label: 'Ch.3 — 6th Order Salient Pole' },
-          { id: 'ch4', label: 'Ch.4 — TGOV1 Governor' },
-          { id: 'ch5', label: 'Ch.5 — SEXS Exciter/AVR' },
-          { id: 'ch6', label: 'Ch.6 — Lead-Lag PSS' },
-          { id: 'ch7', label: 'Ch.7 — Forced Oscillations' },
-          { id: 'ch8', label: 'Ch.8 — Multi-Machine' },
-        ].map(({ id, label }) => (
-          <button key={id} onClick={() => setChapter(id)} style={{
-            background: chapter === id ? K.surf : 'transparent',
-            border: `1px solid ${chapter === id ? K.orange : K.border}`,
-            color: chapter === id ? K.orange : K.muted,
-            borderRadius: 4, padding: "3px 14px", fontSize: 11,
-            cursor: "pointer", fontFamily: "inherit",
-          }}>{label}</button>
-        ))}
+        {CHAPTERS.map(({ id, label }) => {
+          const active  = chapter === id;
+          const unlocked = isUnlocked(id);
+          const done    = visited.has(id) && !active;
+          return (
+            <button key={id} onClick={() => goTo(id)} style={{
+              background: active ? K.surf : 'transparent',
+              border: `1px solid ${active ? K.orange : unlocked ? K.border : K.dim}`,
+              color: active ? K.orange : unlocked ? (done ? K.green : K.muted) : K.muted,
+              borderRadius: 4, padding: "3px 10px", fontSize: 11,
+              cursor: unlocked ? "pointer" : "not-allowed",
+              fontFamily: "inherit", opacity: unlocked ? 1 : 0.4,
+              position: "relative",
+            }}>
+              {done && <span style={{ color: K.green, marginRight: 3, fontSize: 10 }}>✓</span>}
+              {!unlocked && <span style={{ color: K.muted, marginRight: 3, fontSize: 10 }}>⊘</span>}
+              {label}
+            </button>
+          );
+        })}
+        {/* Progress pill */}
+        <span style={{
+          marginLeft: "auto", fontSize: 10, color: K.muted,
+          border: `1px solid ${K.border}`, borderRadius: 10,
+          padding: "2px 10px", whiteSpace: "nowrap",
+        }}>
+          {visited.size}/{CHAPTERS.length} chapters visited
+        </span>
       </div>
 
       {chapter === 'ch1' && (<>
@@ -1268,6 +1313,70 @@ export default function PowerSystems() {
       {chapter === 'ch6' && <Ch6 />}
       {chapter === 'ch7' && <Ch7 />}
       {chapter === 'ch8' && <Ch8 />}
+
+      {/* BOTTOM NAV — Prev / Next */}
+      <div style={{
+        background: K.surf, borderTop: `1px solid ${K.border}`,
+        padding: "6px 20px", display: "flex", alignItems: "center",
+        justifyContent: "space-between", flexShrink: 0, gap: 12,
+      }}>
+        {/* Prev button */}
+        {prevCh ? (
+          <button onClick={() => goTo(prevCh.id)} style={{
+            background: 'transparent',
+            border: `1px solid ${K.border}`,
+            color: K.muted, borderRadius: 4, padding: "4px 16px",
+            fontSize: 12, cursor: "pointer", fontFamily: "inherit",
+          }}>
+            ← {prevCh.short}
+          </button>
+        ) : <span />}
+
+        {/* Center: chapter position indicator */}
+        <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+          {CHAPTERS.map(({ id }) => (
+            <div key={id} style={{
+              width: id === chapter ? 18 : 7,
+              height: 7,
+              borderRadius: 4,
+              background: id === chapter
+                ? K.orange
+                : visited.has(id)
+                  ? K.green
+                  : isUnlocked(id)
+                    ? K.border
+                    : K.dim,
+              transition: "width 0.2s",
+              cursor: isUnlocked(id) ? "pointer" : "default",
+            }} onClick={() => isUnlocked(id) && goTo(id)} />
+          ))}
+        </div>
+
+        {/* Next button */}
+        {nextCh ? (
+          <button
+            onClick={() => isUnlocked(nextCh.id) && goTo(nextCh.id)}
+            disabled={!isUnlocked(nextCh.id)}
+            title={!isUnlocked(nextCh.id)
+              ? `Complete prerequisites first: ${nextCh.prereq.join(', ')}`
+              : `Go to ${nextCh.label}`}
+            style={{
+              background: isUnlocked(nextCh.id) ? K.orange : 'transparent',
+              border: `1px solid ${isUnlocked(nextCh.id) ? K.orange : K.dim}`,
+              color: isUnlocked(nextCh.id) ? K.bg : K.muted,
+              borderRadius: 4, padding: "4px 16px",
+              fontSize: 12,
+              cursor: isUnlocked(nextCh.id) ? "pointer" : "not-allowed",
+              fontFamily: "inherit", opacity: isUnlocked(nextCh.id) ? 1 : 0.45,
+            }}>
+            {nextCh.short} →
+          </button>
+        ) : (
+          <span style={{ fontSize: 11, color: K.green }}>
+            ✓ All chapters complete
+          </span>
+        )}
+      </div>
     </div>
   );
 }

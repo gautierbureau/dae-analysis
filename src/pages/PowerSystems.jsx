@@ -1399,12 +1399,32 @@ function TheoryPanel({ sys, params }) {
   );
 }
 
+// Analytical 2×2 SMIB CARE solution (Appendix B.2 — LQR)
+// A=[[0,1],[-Ks/M,-D/M]], B=[0,1/M]ᵀ, Q=diag(q1,q2), R=r
+// Returns { p11, p12, p22, k1, k2 } or null
+function solveCare2x2(Ks, D, M, q1, q2, r) {
+  const a = Ks / M, d = D / M, beta = r * M * M;
+  const dp12 = a * a + q1 / beta;
+  if (dp12 < 0) return null;
+  const p12 = beta * (-a + Math.sqrt(dp12));
+  const dp22 = d * d + (2 * p12 + q2) / beta;
+  if (dp22 < 0) return null;
+  const p22 = beta * (-d + Math.sqrt(dp22));
+  const p11 = d * p12 + a * p22 + p12 * p22 / beta;
+  return { p11, p12, p22, k1: p12 / (r * M), k2: p22 / (r * M) };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 //  CONTROL PANEL  (Appendix B.1 — Pole Placement via Ackermann)
 // ═══════════════════════════════════════════════════════════════════
 function ControlPanel1({ sys, params }) {
+  const [mode,  setMode]  = useState("pp");   // "pp" | "lqr"
   const [zetaD, setZetaD] = useState(0.5);
   const [wnD,   setWnD]   = useState(3.0);
+  // LQR weights — Bryson defaults: δmax≈0.5 rad, Δωmax≈0.1 rad/s, ΔPmmax≈0.2 pu
+  const [qDel, setQDel]   = useState(4.0);
+  const [qOme, setQOme]   = useState(100.0);
+  const [rLqr, setRLqr]   = useState(25.0);
 
   if (!sys) return (
     <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
@@ -1426,11 +1446,33 @@ function ControlPanel1({ sys, params }) {
   const sigmaD = zetaD * wnD;
   const wdD    = wnD * Math.sqrt(Math.max(0, 1 - zetaD * zetaD));
 
-  // Open-loop and closed-loop time-domain responses
+  // LQR: solve CARE analytically
+  const lqr = useMemo(
+    () => solveCare2x2(sys.Ks, D, M, qDel, qOme, rLqr),
+    [sys.Ks, D, M, qDel, qOme, rLqr]);
+  // LQR closed-loop mode shape
+  const lqrCl = useMemo(() => {
+    if (!lqr) return null;
+    const a11 = -(sys.Ks + lqr.k1) / M;
+    const a22 = -(D + lqr.k2) / M;
+    const wnL = Math.sqrt(Math.max(0, -a11));
+    const zetaL = wnL > 1e-9 ? -a22 / (2 * wnL) : 0;
+    return { wnL, zetaL, sigma: zetaL * wnL, wd: wnL * Math.sqrt(Math.max(0, 1 - zetaL * zetaL)) };
+  }, [lqr, sys.Ks, D, M]);
+
+  // Active gains (depends on mode)
+  const k1Act = mode === "pp" ? k1 : (lqr ? lqr.k1 : 0);
+  const k2Act = mode === "pp" ? k2 : (lqr ? lqr.k2 : 0);
+
+  // Time-domain simulations
   const olPts   = useMemo(() => simulateFault(params, sys.delta0, 0.1, 6.0, 0.01),
     [params, sys]);
-  const ctrlPts = useMemo(() => simulateFaultControlled(params, sys, k1, k2, 0.1, 6.0, 0.01),
+  const ppPts   = useMemo(() => simulateFaultControlled(params, sys, k1, k2, 0.1, 6.0, 0.01),
     [params, sys, zetaD, wnD]);
+  const lqrPts  = useMemo(
+    () => lqr ? simulateFaultControlled(params, sys, lqr.k1, lqr.k2, 0.1, 6.0, 0.01) : [],
+    [params, sys, lqr]);
+  const ctrlPts = mode === "pp" ? ppPts : lqrPts;
 
   // SVG geometry
   const W = 720, SH = 340, ml = 56, mr = 24, mt = 14, mb = 28;
@@ -1461,113 +1503,151 @@ function ControlPanel1({ sys, params }) {
     <div style={{ width:"100%", height:"100%", overflowY:"auto",
       padding:"24px 32px", display:"flex", flexDirection:"column", gap:20 }}>
 
-      {/* ── Header row ── */}
-      <div>
-        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:4 }}>
-          State-Feedback Pole Placement{" "}
-          <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>(Appendix B.1)</span>
-        </div>
-        <div style={{ color:K.muted, fontSize:10, lineHeight:1.6 }}>
-          u = −K·[δ−δ₀, Δω]ᵀ applied as ΔPm.
-          k₁ adds synchronising torque; k₂ adds damping torque (PSS principle).
-          {" "}{D < 0.4 ? "" : <span style={{ color:K.amber }}>
-            Tip: lower D below 0.4 for underdamped oscillation to see maximum benefit.
-          </span>}
-        </div>
+      {/* ── Mode switcher ── */}
+      <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
+        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"]].map(([id,lbl,sub]) => (
+          <button key={id} onClick={() => setMode(id)} style={{
+            background: mode===id ? K.card : "transparent",
+            border: `1px solid ${mode===id ? K.orange : K.border}`,
+            color: mode===id ? K.orange : K.muted,
+            borderRadius:5, padding:"5px 18px", fontSize:12,
+            cursor:"pointer", fontFamily:"inherit",
+          }}>
+            {lbl}{" "}<span style={{ fontSize:9, color:K.muted }}>App. {sub}</span>
+          </button>
+        ))}
+        <span style={{ color:K.muted, fontSize:9, marginLeft:6 }}>
+          {mode==="pp"
+            ? "Exact eigenvalue placement via Ackermann's formula"
+            : "Optimal Q/R trade-off via analytical CARE solution"}
+        </span>
+        {D >= 0.4 && mode !== "lqr" && (
+          <span style={{ color:K.amber, fontSize:9, marginLeft:"auto" }}>
+            Tip: lower D below 0.4 to see underdamped oscillation
+          </span>
+        )}
       </div>
 
-      {/* ── Sliders + info cards ── */}
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
-
-        {/* Desired ζ slider */}
-        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
-          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
-            <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_d (desired ζ)</span>
-            <span style={{ color:K.white, fontFamily:"monospace", fontSize:13 }}>{zetaD.toFixed(2)}</span>
+      {/* ── Sliders + results card (mode-dependent) ── */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14 }}>
+        {mode === "pp" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_d</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{zetaD.toFixed(2)}</span>
+            </div>
+            <input type="range" min={0.1} max={0.95} step={0.05} value={zetaD}
+              onChange={e => setZetaD(+e.target.value)}
+              style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>desired damping ratio</div>
           </div>
-          <input type="range" min={0.1} max={0.95} step={0.05} value={zetaD}
-            onChange={e => setZetaD(+e.target.value)}
-            style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
-          <div style={{ display:"flex", justifyContent:"space-between", fontSize:9, color:K.muted, marginTop:2 }}>
-            <span>0.1</span><span>0.95</span>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.teal, fontWeight:700, fontSize:13 }}>ωn_d [rad/s]</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{wnD.toFixed(1)}</span>
+            </div>
+            <input type="range" min={0.5} max={12} step={0.5} value={wnD}
+              onChange={e => setWnD(+e.target.value)}
+              style={{ width:"100%", accentColor:K.teal, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>OL ωn = {f2(sys.omega_n)} rad/s</div>
           </div>
-        </div>
-
-        {/* Desired ωn slider */}
-        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
-          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
-            <span style={{ color:K.teal, fontWeight:700, fontSize:13 }}>ωn_d [rad/s]</span>
-            <span style={{ color:K.white, fontFamily:"monospace", fontSize:13 }}>{wnD.toFixed(1)}</span>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>Ackermann gains</div>
+            {[
+              { l:"k₁ (angle)", v:f3(k1), c:k1>=0?K.green:K.orange, n:k1>=0?"adds sync.":"reduces sync." },
+              { l:"k₂ (speed)", v:f3(k2), c:k2>=0?K.green:K.orange, n:k2>=0?"adds damp.":"reduces damp." },
+              { l:"CL Re(λ)", v:`${f3(-sigmaD)} rad/s`, c:K.blue },
+              { l:"CL Im(λ)", v:`±${f3(wdD)} rad/s`,   c:K.purple },
+            ].map(({ l, v, c, n }) => (
+              <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
+                <span style={{ color:K.muted }}>{l}<span style={{ fontSize:8, marginLeft:3 }}>({n})</span></span>
+                <span style={{ color:c, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
           </div>
-          <input type="range" min={0.5} max={12} step={0.5} value={wnD}
-            onChange={e => setWnD(+e.target.value)}
-            style={{ width:"100%", accentColor:K.teal, cursor:"pointer" }} />
-          <div style={{ display:"flex", justifyContent:"space-between", fontSize:9, color:K.muted, marginTop:2 }}>
-            <span>0.5</span><span>ωn_d (current OL: {f2(sys.omega_n)})</span><span>12</span>
-          </div>
-        </div>
-
-        {/* Gain vector + closed-loop poles */}
-        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
-          <div style={{ color:K.amber, fontSize:10, letterSpacing:"0.12em",
-            textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>
-            Results
-          </div>
+        </>) : (<>
           {[
-            { l:"k₁ (angle)",  v:f3(k1),  c: k1 >= 0 ? K.green : K.orange,
-              note: k1 >= 0 ? "adds sync. torque" : "reduces sync. torque" },
-            { l:"k₂ (speed)",  v:f3(k2),  c: k2 >= 0 ? K.green : K.orange,
-              note: k2 >= 0 ? "adds damping (PSS)" : "reduces damping" },
-            { l:"CL Re(λ)",    v:`${f3(-sigmaD)} rad/s`, c:K.blue   },
-            { l:"CL Im(λ)",    v:`±${f3(wdD)} rad/s`,    c:K.purple },
-            { l:"OL Re(λ₁)",   v:`${f3(sys.lambda_re)} rad/s`, c:K.muted },
-          ].map(({ l, v, c, note }) => (
-            <div key={l} style={{ display:"flex", justifyContent:"space-between",
-              padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
-              <span style={{ color:K.muted }}>{l}{note ? <span style={{ fontSize:8, marginLeft:4 }}>({note})</span> : null}</span>
-              <span style={{ color:c, fontFamily:"monospace" }}>{v}</span>
+            { lbl:"Qδ", val:qDel, set:setQDel, min:0.1, max:100, step:0.5, col:K.amber,
+              note:"angle weight · Bryson: 1/δmax² (δmax=0.5→Qδ≈4)" },
+            { lbl:"QΔω", val:qOme, set:setQOme, min:1, max:500, step:5, col:K.green,
+              note:"speed weight · Bryson: 1/Δωmax² (0.1 rad/s→100)" },
+            { lbl:"R", val:rLqr, set:setRLqr, min:0.1, max:200, step:1, col:K.red,
+              note:"effort penalty · Bryson: 1/ΔPmmax² (0.2 pu→25)" },
+          ].map(({ lbl, val, set, min, max, step, col, note }) => (
+            <div key={lbl} style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                <span style={{ color:col, fontWeight:700, fontSize:13 }}>{lbl}</span>
+                <span style={{ color:K.white, fontFamily:"monospace" }}>{val.toFixed(1)}</span>
+              </div>
+              <input type="range" min={min} max={max} step={step} value={val}
+                onChange={e => set(+e.target.value)}
+                style={{ width:"100%", accentColor:col, cursor:"pointer" }} />
+              <div style={{ fontSize:8.5, color:K.muted, marginTop:3 }}>{note}</div>
             </div>
           ))}
-        </div>
+        </>)}
       </div>
 
-      {/* ── Closed-loop A matrix ── */}
-      <div style={{ background:K.card, border:`1px solid ${K.border}`,
-        borderRadius:8, padding:"12px 16px", display:"flex", gap:40, alignItems:"center" }}>
-        <div>
-          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
-            textTransform:"uppercase", marginBottom:6 }}>Closed-loop A = A − B·K</div>
-          <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
-            A_cl = [ 0,{" "}{f3(1)} ]<br/>
-            {" "}{"      "}[ {f3(-wnD*wnD)},  {f3(-2*sigmaD)} ]
+      {/* ── Formula / P-matrix info bar ── */}
+      {mode === "pp" ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A_cl = A − B·K</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ 0,  1 ]<br/>
+              [ {f3(-wnD*wnD)},  {f3(-2*sigmaD)} ]
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Ackermann (2×2)</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              k₁ = M·ωn_d² − Ks = {f3(k1)}<br/>
+              k₂ = 2M·ζ_d·ωn_d − D = {f3(k2)}
+            </div>
           </div>
         </div>
-        <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:32 }}>
-          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
-            textTransform:"uppercase", marginBottom:6 }}>Ackermann gains</div>
-          <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
-            k₁ = M·ωn_d² − Ks = {f3(k1)}<br/>
-            k₂ = 2M·ζ_d·ωn_d − D = {f3(k2)}
+      ) : lqr ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>CARE solution P (symmetric)</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ {f3(lqr.p11)},  {f3(lqr.p12)} ]<br/>
+              [ {f3(lqr.p12)},  {f3(lqr.p22)} ]
+            </div>
           </div>
-        </div>
-        <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:32 }}>
-          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
-            textTransform:"uppercase", marginBottom:6 }}>Controllability (B = [0, 1/M]ᵀ)</div>
-          <div style={{ fontFamily:"monospace", fontSize:10, color:K.text, lineHeight:2 }}>
-            Mc = [B | AB]   det = {f3(-(1/M)*(1/M))}<br/>
-            Rank = 2  ✓ (always fully controllable)
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>LQR gains K = R⁻¹BᵀP</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              k₁ = p₁₂/(r·M) = {f3(lqr.k1)}<br/>
+              k₂ = p₂₂/(r·M) = {f3(lqr.k2)}
+            </div>
           </div>
+          {lqrCl && (
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Closed-loop poles</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                Re = {f3(-lqrCl.sigma)} rad/s<br/>
+                Im = ±{f3(lqrCl.wd)} rad/s
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      ) : (
+        <div style={{ color:K.red, fontSize:11 }}>CARE returned no solution — adjust Q/R.</div>
+      )}
 
       {/* ── Time-domain comparison ── */}
       <div style={{ background:K.card, border:`1px solid ${K.border}`,
         borderRadius:8, overflow:"hidden" }}>
         <div style={{ padding:"8px 14px", borderBottom:`1px solid ${K.border}`,
           display:"flex", gap:20, alignItems:"center", fontSize:9.5 }}>
-          <span style={{ color:K.blue }}>— open-loop (no control)</span>
-          <span style={{ color:K.green }}>— closed-loop (pole placement)</span>
-          <span style={{ color:K.muted }}>fault: Pe→0 at t=0, cleared at t_c=0.1 s</span>
+          <span style={{ color:K.blue }}>— open-loop</span>
+          <span style={{ color: mode==="pp" ? K.green : K.teal }}>
+            — {mode==="pp" ? "pole placement" : "LQR"}
+          </span>
+          <span style={{ color:K.muted }}>fault cleared at t_c=0.1 s</span>
         </div>
         <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:"100%", display:"block" }}>
           <rect x={ml} y={mt}      width={pw} height={mid-mt-2}        fill={K.grid} />
@@ -1590,12 +1670,19 @@ function ControlPanel1({ sys, params }) {
           {olDPath && <path d={olDPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {olWPath && <path d={olWPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {/* Closed-loop paths */}
-          {clDPath && <path d={clDPath} fill="none" stroke={K.green} strokeWidth={2.2} />}
-          {clWPath && <path d={clWPath} fill="none" stroke={K.green} strokeWidth={2.2} />}
+          {clDPath && <path d={clDPath} fill="none" stroke={mode==="pp"?K.green:K.teal} strokeWidth={2.2} />}
+          {clWPath && <path d={clWPath} fill="none" stroke={mode==="pp"?K.green:K.teal} strokeWidth={2.2} />}
           <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [deg]</text>
           <text x={ml+8} y={mid+sep+14} fontSize={9} fill={K.blue}>Δω [rad/s]</text>
           <text x={W/2}  y={SH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
         </svg>
+      </div>
+
+      {/* ── Footer note ── */}
+      <div style={{ fontSize:9.5, color:K.muted, lineHeight:1.7 }}>
+        {mode === "pp"
+          ? "Pole Placement places eigenvalues exactly. k₂>0 adds damping torque — same principle as a PSS. k₁>0 adds synchronising torque."
+          : "LQR minimises J=∫(Qδ·δ²+QΔω·Δω²+R·u²)dt. Increasing Qδ/QΔω vs R → more aggressive gains. Bryson's rule: set Q=diag(1/x²max), R=1/u²max."}
       </div>
 
     </div>

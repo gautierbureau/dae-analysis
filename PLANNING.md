@@ -800,6 +800,79 @@ Phase 1 (SMIB 2nd)
 
 ---
 
+## Annex — Oscillation Mode Taxonomy
+
+A reference map of the five families of electromechanical/electrical
+oscillations encountered in power system analysis, with notes on what
+drives each mode and the modelling depth required to observe it.
+
+### Mode Table
+
+| Mode | Frequency range | What oscillates | Damping concern |
+|------|-----------------|-----------------|-----------------|
+| **Intra-plant** | ~1.5 – 4 Hz | Units at the same plant swinging against each other | Rarely a problem; PSS on each unit controls it |
+| **Local plant** | 0.8 – 2.0 Hz | One generating plant vs. the rest of the interconnected grid | Primary target of classical PSS design |
+| **Inter-area** | 0.1 – 0.8 Hz | Groups of coherent areas swinging against other groups | Hard to damp; requires wide-area or coordinated PSS |
+| **Control mode** | > 2.0 Hz | Machine–controller interaction (AVR, governor, PSS loop) | Can go unstable with aggressive controller gain |
+| **Torsional (SSR)** | 5 – 50 Hz | Shaft mechanical masses (turbine–generator–exciter) vs. electrical network (often with series capacitor compensation) | Sub-synchronous resonance; shaft fatigue risk |
+
+### Mode–Model Matrix
+
+Which model is the minimum needed to reproduce each mode in simulation:
+
+| Mode | Min. electrical model | Min. mechanical model | Network |
+|------|-----------------------|-----------------------|---------|
+| Local plant | 2nd-order classical (SMIB) | Single inertia, damping | Thevenin equivalent |
+| Intra-plant | 2nd-order classical × N units | N inertias, no shaft masses | Plant bus + grid equivalent |
+| Inter-area | 2nd-order classical × ≥ 2 areas | Per-area lumped inertia | Explicit tie-line reactance |
+| Control mode | 3rd-order flux decay + AVR (SEXS) | Single inertia | Thevenin equivalent |
+| Torsional (SSR) | Full 6th-order (d–q axes) + network harmonics | Multi-mass shaft (IEEE SBM) | Explicit series capacitor |
+
+### Planned Example Chapters
+
+Each row maps one oscillation family to a future (or existing) chapter.
+
+| Mode | Status | Chapter | Key observable |
+|------|--------|---------|----------------|
+| Local plant (free) | **[x] Ch.1** | SMIB 2nd-order classical | Pole map, fault time-domain |
+| Local plant (forced) | **[x] Ch.7** | SMIB forced oscillations | Bode/Nyquist, resonance curve |
+| Local plant (AVR) | **[x] Ch.5** | SEXS Exciter / AVR | Eigenvalue shift with Ka |
+| Local plant (PSS) | **[x] Ch.6** | Lead-lag PSS | Phase compensation, D-shape |
+| Inter-area (2-machine) | **[x] Ch.8** | Two-machine tie-line | Inter-area eigenvalue, Xtie sweep |
+| Control mode (governor) | **[x] Ch.4** | TGOV1 governor | Frequency regulation, droop |
+| Intra-plant | **[ ] Future** | N-unit plant bus | Coherency, unit coupling |
+| Inter-area (multi-area) | **[ ] Future** | 3-machine 9-bus (IEEE) | Modal coherency, PSS coordination |
+| Torsional (SSR) | **[ ] Future** | Multi-mass shaft + series cap | Torsional frequency sweep, shaft torque |
+
+### Key Physical Insights per Mode
+
+**Local plant mode (0.8 – 2 Hz)**
+- Driven by synchronising torque (Ks ∝ E′V/Xs · cos δ₀)
+- Damped by electrical damping torque (D, AVR phase lag, PSS)
+- Natural frequency ωn = √(Ks/M); damping ratio ζ = D/(2√(KsM))
+- PSS adds phase-lead to restore damping torque coefficient
+
+**Inter-area mode (0.1 – 0.8 Hz)**
+- Emerges only in multi-machine systems with finite tie-line impedance
+- Frequency ∝ √(Xtie-coupling / Σ inertia) — weaker tie → lower freq
+- Mode shape: machines in one area swing anti-phase to machines in other area
+- Difficult to damp because PSS sensors are local but the mode is global
+
+**Control mode (> 2 Hz)**
+- AVR high gain + transient reactance X′d → negative damping at high freq
+- Governor droop and dashpot create a low-frequency real eigenvalue
+- PSS must not introduce phase lag at control mode frequencies (risk of destabilising)
+- Observable only with flux-decay (3rd-order) or higher model
+
+**Torsional mode (5 – 50 Hz)**
+- Shaft has multiple mechanical resonant frequencies (HP–LP–GEN–EXC masses)
+- Series capacitor compensation creates an electrical resonance at ωe = ω₀√(Xc/Xtotal)
+- SSR occurs when ωe + ωtorsional ≈ ω₀ (complement condition)
+- Requires 6th-order machine model + IEEE Standard Benchmark multi-mass model
+- Countermeasure: static blocking filter (SSR filter), FACTS-based SSR damping
+
+---
+
 ## File Map
 
 ```

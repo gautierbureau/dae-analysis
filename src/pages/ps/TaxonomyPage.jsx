@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 
 // ═══════════════════════════════════════════════════════════════════
 //  PALETTE
@@ -107,6 +107,64 @@ const MODEL_COLS = [
 ];
 
 // ═══════════════════════════════════════════════════════════════════
+//  EXAMPLE SCENARIOS  — per-mode simulation config
+// ═══════════════════════════════════════════════════════════════════
+const EXAMPLE_SCENARIOS = {
+  local: {
+    fn: 1.2, zeta: 0.08, tEnd: 8,
+    signal: "Δω", unit: "p.u.",
+    physDesc: "Speed deviation of single generator vs infinite bus after a small perturbation.",
+    fnRange:  [0.5,  3.0,  0.1],
+    zetaRange:[0.01, 0.30, 0.01],
+  },
+  interarea: {
+    fn: 0.3, zeta: 0.04, tEnd: 30,
+    signal: "δ₁₂", unit: "deg",
+    physDesc: "Relative rotor angle between two areas — slow cross-tie oscillation.",
+    fnRange:  [0.05, 0.8,  0.05],
+    zetaRange:[0.01, 0.20, 0.01],
+  },
+  intraplant: {
+    fn: 2.2, zeta: 0.06, tEnd: 4,
+    signal: "δ₁−δ₂", unit: "deg",
+    physDesc: "Anti-phase relative angle between two identical units on a shared plant bus.",
+    fnRange:  [1.0,  5.0,  0.1],
+    zetaRange:[0.01, 0.20, 0.01],
+  },
+  control: {
+    fn: 5.0, zeta: 0.10, tEnd: 1.5,
+    signal: "ΔVt", unit: "p.u.",
+    physDesc: "Terminal voltage deviation driven by a high-gain AVR control loop.",
+    fnRange:  [1.0,  15.0, 0.5],
+    zetaRange:[0.01, 0.35, 0.01],
+  },
+  torsional: {
+    fn: 25, zeta: 0.008, tEnd: 0.3,
+    signal: "Δθ_TG", unit: "deg",
+    physDesc: "Shaft twist angle between turbine and generator masses — very lightly damped.",
+    fnRange:  [5,   50,   1],
+    zetaRange:[0.001,0.05, 0.001],
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════
+//  SIMULATION  — universal damped sinusoid trace
+// ═══════════════════════════════════════════════════════════════════
+function generateTrace(fn, zeta, tEnd) {
+  const omegaN = 2 * Math.PI * fn;
+  const sigma  = -zeta * omegaN;
+  const omegaD = omegaN * Math.sqrt(Math.max(1e-9, 1 - zeta * zeta));
+  const nPts   = 600;
+  const dt     = tEnd / nPts;
+  const pts    = [];
+  for (let i = 0; i <= nPts; i++) {
+    const t = i * dt;
+    pts.push({ t, y: Math.exp(sigma * t) * Math.sin(omegaD * t) });
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  LOG-FREQUENCY HELPERS
 // ═══════════════════════════════════════════════════════════════════
 const FMIN = 0.08;
@@ -122,7 +180,7 @@ const freqToX = f =>
 // ═══════════════════════════════════════════════════════════════════
 const TICK_FREQS = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10, 20, 50];
 
-function FreqSpectrum({ hovered, onHover }) {
+function FreqSpectrum({ hovered, onHover, selected, onSelect }) {
   const H = 110;
   const bandY = 18, bandH = 46;
   const labelY = bandY + bandH + 14;
@@ -156,18 +214,20 @@ function FreqSpectrum({ hovered, onHover }) {
         const x1 = freqToX(m.fHi);
         const w  = x1 - x0;
         const isHov = hovered === m.id;
+        const isSel = selected === m.id;
         return (
           <g key={m.id}
             onMouseEnter={() => onHover(m.id)}
             onMouseLeave={() => onHover(null)}
+            onClick={() => onSelect(isSel ? null : m.id)}
             style={{ cursor: "pointer" }}>
             <rect
               x={x0} y={bandY} width={w} height={bandH}
               fill={m.color}
-              fillOpacity={isHov ? 0.45 : 0.22}
+              fillOpacity={isSel ? 0.55 : isHov ? 0.45 : 0.22}
               stroke={m.color}
-              strokeOpacity={isHov ? 1 : 0.55}
-              strokeWidth={isHov ? 2 : 1}
+              strokeOpacity={isSel ? 1 : isHov ? 1 : 0.55}
+              strokeWidth={isSel ? 2.5 : isHov ? 2 : 1}
               rx={2}
             />
             {/* label inside band — only if wide enough */}
@@ -194,18 +254,316 @@ function FreqSpectrum({ hovered, onHover }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  MiniPoleMap  — compact complex-plane sketch for one mode
+// ═══════════════════════════════════════════════════════════════════
+function MiniPoleMap({ fn, zeta, color }) {
+  const W = 220, H = 170;
+  const cx = 110, cy = H / 2;
+  // scale: show ±1.5·ωn on each axis
+  const omegaN = 2 * Math.PI * fn;
+  const sigma  = -zeta * omegaN;
+  const omegaD = omegaN * Math.sqrt(Math.max(1e-9, 1 - zeta * zeta));
+  const scale  = (cy - 16) / (omegaN * 1.1);
+  const px = cx + sigma * scale;
+  const py = cy - omegaD * scale;
+
+  // ζ-angle line: from origin to eigenvalue direction
+  const angLen = (cy - 16) * 1.05;
+  const ang = Math.atan2(omegaD, -sigma);
+  const lx = cx - Math.cos(ang) * angLen;
+  const ly = cy - Math.sin(ang) * angLen;
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: W, height: H, flexShrink: 0 }}>
+      <rect width={W} height={H} fill={K.card} rx={4} />
+      {/* LHP shading */}
+      <rect x={0} y={0} width={cx} height={H} fill={K.green} fillOpacity={0.04} />
+      {/* axes */}
+      <line x1={0} y1={cy} x2={W} y2={cy} stroke={K.border} strokeWidth={1} />
+      <line x1={cx} y1={0} x2={cx} y2={H} stroke={K.border} strokeWidth={1} />
+      {/* axis labels */}
+      <text x={W - 8} y={cy - 4} fill={K.muted} fontSize={8} textAnchor="end" fontFamily="monospace">Re</text>
+      <text x={cx + 4} y={10} fill={K.muted} fontSize={8} fontFamily="monospace">Im</text>
+      {/* ζ angle reference line */}
+      <line x1={cx} y1={cy} x2={lx} y2={ly}
+        stroke={color} strokeWidth={1} strokeDasharray="3,3" strokeOpacity={0.4} />
+      <line x1={cx} y1={cy} x2={lx} y2={2 * cy - ly}
+        stroke={color} strokeWidth={1} strokeDasharray="3,3" strokeOpacity={0.4} />
+      {/* eigenvalue pair */}
+      {[1, -1].map(sign => {
+        const ey = cy - sign * omegaD * scale;
+        return (
+          <g key={sign}>
+            <line x1={px - 5} y1={ey - 5} x2={px + 5} y2={ey + 5} stroke={color} strokeWidth={2} />
+            <line x1={px + 5} y1={ey - 5} x2={px - 5} y2={ey + 5} stroke={color} strokeWidth={2} />
+          </g>
+        );
+      })}
+      {/* ωn circle arc */}
+      <circle cx={cx} cy={cy} r={omegaN * scale}
+        fill="none" stroke={K.muted} strokeWidth={0.5} strokeDasharray="2,4" />
+      {/* annotations */}
+      <text x={px - 6} y={py - 8} fill={color} fontSize={8} fontFamily="monospace" textAnchor="end">
+        {`λ = ${sigma.toFixed(2)} ± j${omegaD.toFixed(2)}`}
+      </text>
+      <text x={cx + 4} y={cy - omegaN * scale - 2} fill={K.muted} fontSize={7} fontFamily="monospace">
+        ωn
+      </text>
+    </svg>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  OscillationExample  — time-domain plot + pole map + sliders
+// ═══════════════════════════════════════════════════════════════════
+function OscillationExample({ modeId, onClose }) {
+  const mode = MODES.find(m => m.id === modeId);
+  const scen = EXAMPLE_SCENARIOS[modeId];
+  const [fn,   setFn]   = useState(scen.fn);
+  const [zeta, setZeta] = useState(scen.zeta);
+
+  const pts = useMemo(() => generateTrace(fn, zeta, scen.tEnd), [fn, zeta, scen.tEnd]);
+
+  // SVG geometry
+  const W = 520, H = 160;
+  const ml = 46, mr = 12, mt = 14, mb = 30;
+  const pw = W - ml - mr, ph = H - mt - mb;
+  const tEnd = scen.tEnd;
+  const yExt = 1.05;
+
+  const xT = t => ml + (t / tEnd) * pw;
+  const yV = v => mt + ph * (1 - (v + yExt) / (2 * yExt));
+
+  // SVG path builder
+  let d = "";
+  for (let i = 0; i < pts.length; i++) {
+    const x = xT(pts[i].t), y = yV(pts[i].y);
+    d += i === 0 ? `M${x},${y}` : ` L${x},${y}`;
+  }
+
+  // Envelope
+  const omegaN = 2 * Math.PI * fn;
+  const sigma  = -zeta * omegaN;
+  let dEnv = "", dEnvN = "";
+  for (let i = 0; i <= 120; i++) {
+    const t = (i / 120) * tEnd;
+    const e = Math.exp(sigma * t);
+    const x = xT(t);
+    dEnv  += i === 0 ? `M${x},${yV(e)}`  : ` L${x},${yV(e)}`;
+    dEnvN += i === 0 ? `M${x},${yV(-e)}` : ` L${x},${yV(-e)}`;
+  }
+
+  // Y-axis ticks
+  const yTicks = [-1, -0.5, 0, 0.5, 1];
+  // Time-axis ticks: ~5 evenly spaced
+  const tStep = tEnd <= 1 ? 0.05 : tEnd <= 3 ? 0.5 : tEnd <= 10 ? 1 : tEnd <= 20 ? 5 : 10;
+  const tTicks = [];
+  for (let t = 0; t <= tEnd + tStep / 2; t += tStep) tTicks.push(parseFloat(t.toFixed(3)));
+
+  // Key values
+  const tau    = -1 / sigma;
+  const period = 1 / fn;
+  const omegaD = omegaN * Math.sqrt(Math.max(0, 1 - zeta * zeta));
+
+  const f3 = v => v.toPrecision(3);
+  const f2 = v => v.toFixed(2);
+
+  return (
+    <div style={{
+      background: K.surf,
+      border: `1px solid ${mode.color}`,
+      borderRadius: 8,
+      overflow: "hidden",
+    }}>
+      {/* Header */}
+      <div style={{
+        background: K.card, borderBottom: `1px solid ${K.border}`,
+        padding: "10px 16px", display: "flex", alignItems: "center", gap: 10,
+      }}>
+        <div style={{
+          width: 10, height: 10, borderRadius: "50%",
+          background: mode.color, flexShrink: 0,
+        }} />
+        <span style={{ color: mode.color, fontWeight: 700, fontSize: 13 }}>
+          {mode.label}
+        </span>
+        <span style={{
+          fontSize: 10, color: K.muted,
+          border: `1px solid ${K.border}`, borderRadius: 3, padding: "1px 6px",
+        }}>
+          example oscillation
+        </span>
+        <span style={{ color: K.muted, fontSize: 10, marginLeft: 8 }}>
+          {scen.physDesc}
+        </span>
+        <button
+          onClick={onClose}
+          style={{
+            marginLeft: "auto", background: "transparent",
+            border: `1px solid ${K.border}`, borderRadius: 3,
+            color: K.muted, fontSize: 11, padding: "1px 8px", cursor: "pointer",
+          }}
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Body: plot + right panel */}
+      <div style={{ display: "flex", gap: 0 }}>
+
+        {/* Time-domain SVG */}
+        <div style={{ padding: "14px 12px 8px 14px", flex: 1 }}>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block" }}>
+            {/* background */}
+            <rect width={W} height={H} fill={K.bg} rx={3} />
+            {/* zero line */}
+            <line x1={ml} y1={yV(0)} x2={W - mr} y2={yV(0)}
+              stroke={K.border} strokeWidth={1} />
+            {/* y-axis ticks */}
+            {yTicks.map(v => (
+              <g key={v}>
+                <line x1={ml - 3} y1={yV(v)} x2={ml} y2={yV(v)}
+                  stroke={K.border} strokeWidth={1} />
+                <text x={ml - 5} y={yV(v) + 3.5} textAnchor="end"
+                  fill={K.muted} fontSize={8} fontFamily="monospace">
+                  {v}
+                </text>
+              </g>
+            ))}
+            {/* t-axis ticks */}
+            {tTicks.map(t => (
+              <g key={t}>
+                <line x1={xT(t)} y1={mt + ph} x2={xT(t)} y2={mt + ph + 3}
+                  stroke={K.border} strokeWidth={1} />
+                <text x={xT(t)} y={mt + ph + 12} textAnchor="middle"
+                  fill={K.muted} fontSize={8} fontFamily="monospace">
+                  {t}
+                </text>
+              </g>
+            ))}
+            {/* axis labels */}
+            <text x={ml - 2} y={mt - 3} fill={K.muted} fontSize={8} fontFamily="monospace"
+              textAnchor="middle">
+              {scen.signal}
+            </text>
+            <text x={W - mr} y={mt + ph + 12} fill={K.muted} fontSize={8}
+              fontFamily="monospace" textAnchor="end">
+              t [s]
+            </text>
+            {/* envelope */}
+            <path d={dEnv}  fill="none" stroke={mode.color} strokeWidth={0.8}
+              strokeDasharray="4,3" strokeOpacity={0.45} />
+            <path d={dEnvN} fill="none" stroke={mode.color} strokeWidth={0.8}
+              strokeDasharray="4,3" strokeOpacity={0.45} />
+            {/* signal */}
+            <path d={d} fill="none" stroke={mode.color} strokeWidth={1.8} />
+            {/* period annotation */}
+            {period < tEnd * 0.9 && (() => {
+              const x1 = xT(0), x2 = xT(period);
+              const ay = yV(-1.0) + 12;
+              return (
+                <g>
+                  <line x1={x1} y1={ay} x2={x2} y2={ay}
+                    stroke={K.muted} strokeWidth={0.8} markerEnd="url(#ar)" />
+                  <text x={(x1 + x2) / 2} y={ay - 3} textAnchor="middle"
+                    fill={K.muted} fontSize={7} fontFamily="monospace">
+                    T={period < 1 ? (period * 1000).toFixed(0) + "ms" : period.toFixed(2) + "s"}
+                  </text>
+                </g>
+              );
+            })()}
+          </svg>
+        </div>
+
+        {/* Right panel: mini pole map + values + sliders */}
+        <div style={{
+          width: 260, flexShrink: 0,
+          borderLeft: `1px solid ${K.border}`,
+          padding: "14px 14px 12px",
+          display: "flex", flexDirection: "column", gap: 12,
+        }}>
+          {/* Mini pole map */}
+          <MiniPoleMap fn={fn} zeta={zeta} color={mode.color} />
+
+          {/* Key values */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {[
+              { l: "fn",      v: `${fn.toFixed(2)} Hz`               },
+              { l: "ωn",      v: `${f3(omegaN)} rad/s`               },
+              { l: "ωd",      v: `${f3(omegaD)} rad/s`               },
+              { l: "ζ",       v: f2(zeta)                             },
+              { l: "σ",       v: `${f2(sigma)} rad/s`                 },
+              { l: "τ (63%)", v: `${tau < 1 ? (tau * 1000).toFixed(0) + " ms" : tau.toFixed(2) + " s"}` },
+              { l: "T",       v: `${period < 1 ? (period * 1000).toFixed(1) + " ms" : period.toFixed(3) + " s"}` },
+            ].map(({ l, v }) => (
+              <div key={l} style={{
+                display: "flex", justifyContent: "space-between",
+                fontSize: 10, borderBottom: `1px solid ${K.grid}`, padding: "2px 0",
+              }}>
+                <span style={{ color: K.muted }}>{l}</span>
+                <span style={{ color: K.teal, fontFamily: "monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Sliders */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div>
+              <div style={{
+                display: "flex", justifyContent: "space-between",
+                fontSize: 10, color: K.muted, marginBottom: 3,
+              }}>
+                <span>fn [Hz]</span>
+                <span style={{ color: mode.color, fontFamily: "monospace" }}>
+                  {fn.toFixed(2)}
+                </span>
+              </div>
+              <input type="range"
+                min={scen.fnRange[0]} max={scen.fnRange[1]} step={scen.fnRange[2]}
+                value={fn}
+                onChange={e => setFn(parseFloat(e.target.value))}
+                style={{ width: "100%", accentColor: mode.color }}
+              />
+            </div>
+            <div>
+              <div style={{
+                display: "flex", justifyContent: "space-between",
+                fontSize: 10, color: K.muted, marginBottom: 3,
+              }}>
+                <span>ζ (damping ratio)</span>
+                <span style={{ color: mode.color, fontFamily: "monospace" }}>
+                  {zeta.toFixed(3)}
+                </span>
+              </div>
+              <input type="range"
+                min={scen.zetaRange[0]} max={scen.zetaRange[1]} step={scen.zetaRange[2]}
+                value={zeta}
+                onChange={e => setZeta(parseFloat(e.target.value))}
+                style={{ width: "100%", accentColor: mode.color }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  ModeCard
 // ═══════════════════════════════════════════════════════════════════
-function ModeCard({ mode, isHighlighted, goTo }) {
+function ModeCard({ mode, isHighlighted, isSelected, onSelect, goTo }) {
   return (
     <div
+      onClick={() => onSelect(isSelected ? null : mode.id)}
       style={{
-        background: K.card,
-        border: `1px solid ${isHighlighted ? mode.color : K.border}`,
+        background: isSelected ? `${mode.color}12` : K.card,
+        border: `1px solid ${isSelected ? mode.color : isHighlighted ? mode.color : K.border}`,
         borderLeft: `3px solid ${mode.color}`,
         borderRadius: 6,
         padding: "14px 16px",
-        transition: "border-color 0.15s",
+        transition: "border-color 0.15s, background 0.15s",
+        cursor: "pointer",
       }}
     >
       {/* Header row */}
@@ -222,6 +580,13 @@ function ModeCard({ mode, isHighlighted, goTo }) {
         </span>
         <span style={{ marginLeft: "auto", color: K.muted, fontSize: 10, fontFamily: "monospace" }}>
           {mode.typicalFreq}
+        </span>
+        <span style={{
+          fontSize: 9, color: isSelected ? mode.color : K.muted,
+          border: `1px solid ${isSelected ? mode.color : K.border}`,
+          borderRadius: 3, padding: "1px 5px", marginLeft: 4,
+        }}>
+          {isSelected ? "▼ example" : "▶ example"}
         </span>
       </div>
 
@@ -257,7 +622,7 @@ function ModeCard({ mode, isHighlighted, goTo }) {
           mode.chapters.map((chId, i) => (
             <button
               key={chId}
-              onClick={() => goTo(chId)}
+              onClick={e => { e.stopPropagation(); goTo(chId); }}
               style={{
                 background: "transparent",
                 border: `1px solid ${mode.color}`,
@@ -363,7 +728,8 @@ function ModelMatrix() {
 //  TaxonomyPage  (root export)
 // ═══════════════════════════════════════════════════════════════════
 export default function TaxonomyPage({ goTo }) {
-  const [hovered, setHovered] = useState(null);
+  const [hovered,  setHovered]  = useState(null);
+  const [selected, setSelected] = useState(null);
 
   return (
     <div style={{
@@ -396,7 +762,8 @@ export default function TaxonomyPage({ goTo }) {
         </div>
         <p style={{ color: K.muted, fontSize: 11, margin: "6px 0 0 0" }}>
           A taxonomy of power-system oscillation families — frequency ranges, minimum
-          model requirements, and typical causes. Hover a band to highlight a mode family.
+          model requirements, and typical causes. Hover to highlight · click to show
+          an interactive example oscillation.
         </p>
       </div>
 
@@ -407,7 +774,10 @@ export default function TaxonomyPage({ goTo }) {
           <h3 style={{ color: K.white, fontSize: 12, fontWeight: 600, margin: "0 0 10px 0", letterSpacing: "0.05em" }}>
             FREQUENCY SPECTRUM (log scale)
           </h3>
-          <FreqSpectrum hovered={hovered} onHover={setHovered} />
+          <FreqSpectrum
+            hovered={hovered} onHover={setHovered}
+            selected={selected} onSelect={setSelected}
+          />
         </section>
 
         {/* ── Section 2: Mode cards ── */}
@@ -421,11 +791,27 @@ export default function TaxonomyPage({ goTo }) {
                 key={m.id}
                 mode={m}
                 isHighlighted={hovered === m.id}
+                isSelected={selected === m.id}
+                onSelect={setSelected}
                 goTo={goTo}
               />
             ))}
           </div>
         </section>
+
+        {/* ── Section 2b: Oscillation Example (shown when a mode is selected) ── */}
+        {selected && (
+          <section>
+            <h3 style={{ color: K.white, fontSize: 12, fontWeight: 600, margin: "0 0 10px 0", letterSpacing: "0.05em" }}>
+              INTERACTIVE EXAMPLE
+            </h3>
+            <OscillationExample
+              key={selected}
+              modeId={selected}
+              onClose={() => setSelected(null)}
+            />
+          </section>
+        )}
 
         {/* ── Section 3: Model matrix ── */}
         <section>

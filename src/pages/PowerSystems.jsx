@@ -1,0 +1,1382 @@
+import { useState, useMemo } from "react";
+import Ch2 from './ps/Ch2.jsx';
+import Ch3 from './ps/Ch3.jsx';
+import Ch4 from './ps/Ch4.jsx';
+import Ch5 from './ps/Ch5.jsx';
+import Ch6 from './ps/Ch6.jsx';
+import Ch7 from './ps/Ch7.jsx';
+import Ch8 from './ps/Ch8.jsx';
+
+// ═══════════════════════════════════════════════════════════════════
+//  PALETTE
+// ═══════════════════════════════════════════════════════════════════
+const K = {
+  bg:     "#090b10", surf:   "#0f1219", card:   "#141720",
+  border: "#1c2030", grid:   "#161b28", dim:    "#1e243a",
+  blue:   "#5b9cf6", amber:  "#f0c040", green:  "#4dde90",
+  red:    "#f0606e", purple: "#b87cf8", orange: "#f5894e",
+  teal:   "#3dd4c8",
+  text:   "#c8d2e8", muted:  "#5a6380", white:  "#eef2ff",
+};
+
+// ═══════════════════════════════════════════════════════════════════
+//  STATICS
+// ═══════════════════════════════════════════════════════════════════
+const PARAMS = [
+  { k:"H",       label:"H",  desc:"Inertia constant [s]",       min:1,   max:15,  step:0.5,  col:K.amber  },
+  { k:"D",       label:"D",  desc:"Damping coefficient [p.u.]", min:0,   max:10,  step:0.5,  col:K.green  },
+  { k:"Xs",      label:"Xs", desc:"Total reactance [p.u.]",     min:0.2, max:2.0, step:0.05, col:K.orange },
+  { k:"E_prime", label:"E'", desc:"Internal voltage [p.u.]",    min:0.8, max:1.4, step:0.05, col:K.purple },
+  { k:"Pm",      label:"Pm", desc:"Mechanical power [p.u.]",    min:0.1, max:1.3, step:0.05, col:K.red    },
+];
+
+const DEFAULTS = { H:5.0, D:2.0, Xs:0.8, E_prime:1.05, V:1.0, Pm:0.8, f0:50.0 };
+
+const TABS = [
+  { id:"phase-portrait", label:"Phase Portrait",    glyph:"◐" },
+  { id:"power-angle",    label:"Power-Angle Curve", glyph:"〜" },
+  { id:"pole-map",       label:"Pole Map",           glyph:"×"  },
+  { id:"time-domain",    label:"Time Domain",        glyph:"∿"  },
+  { id:"bifurcation",    label:"Bifurcation",        glyph:"⊕"  },
+  { id:"system",         label:"System",             glyph:"Σ"  },
+  { id:"theory",         label:"Theory",             glyph:"§"  },
+];
+
+// All chapters with prerequisite locking
+const CHAPTERS = [
+  { id:'ch1', label:'Ch.1 — 2nd Order Classical',   short:'SMIB 2nd',        prereq:[]        },
+  { id:'ch2', label:'Ch.2 — 3rd Order Flux Decay',  short:'Flux Decay',      prereq:['ch1']   },
+  { id:'ch3', label:'Ch.3 — 6th Order Salient Pole',short:'6th Order',       prereq:['ch2']   },
+  { id:'ch4', label:'Ch.4 — TGOV1 Governor',        short:'Governor',        prereq:['ch1']   },
+  { id:'ch5', label:'Ch.5 — SEXS Exciter/AVR',      short:'Exciter/AVR',     prereq:['ch3']   },
+  { id:'ch6', label:'Ch.6 — Lead-Lag PSS',           short:'PSS',             prereq:['ch5']   },
+  { id:'ch7', label:'Ch.7 — Forced Oscillations',   short:'Forced Osc.',     prereq:['ch1']   },
+  { id:'ch8', label:'Ch.8 — Multi-Machine',         short:'Multi-Machine',   prereq:['ch1']   },
+];
+
+// ═══════════════════════════════════════════════════════════════════
+//  SMIB MATH
+// ═══════════════════════════════════════════════════════════════════
+function computeSmib({ H, D, Xs, E_prime, V, Pm, f0 }) {
+  const omega_s = 2 * Math.PI * f0;
+  const M       = 2 * H / omega_s;
+  const Pmax    = E_prime * V / Xs;
+  if (Pm >= Pmax) return null;
+  const delta0  = Math.asin(Pm / Pmax);
+  const delta_u = Math.PI - delta0;
+  const Ks      = (E_prime * V / Xs) * Math.cos(delta0);
+  const sigma   = D / (2 * M);
+  const omega_n = Math.sqrt(Ks / M);
+  const zeta    = D / (2 * Math.sqrt(Ks * M));
+  const disc    = Ks / M - sigma * sigma;
+  const lambda_re = -sigma;
+  const lambda_im = disc >= 0 ? Math.sqrt(disc) : 0;
+  const freq_Hz   = omega_n / (2 * Math.PI);
+  const tau       = sigma > 0 ? 1 / sigma : Infinity;
+  return {
+    omega_s, M, Pmax, delta0, delta_u, Ks,
+    sigma, lambda_re, lambda_im, omega_n, zeta, freq_Hz, tau,
+    stable: lambda_re < 0,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  RK4 SIMULATION
+// ═══════════════════════════════════════════════════════════════════
+function rk4Step(f, t, x, dt) {
+  const k1 = f(t, x);
+  const k2 = f(t + dt / 2, x.map((v, i) => v + dt / 2 * k1[i]));
+  const k3 = f(t + dt / 2, x.map((v, i) => v + dt / 2 * k2[i]));
+  const k4 = f(t + dt,     x.map((v, i) => v + dt       * k3[i]));
+  return x.map((v, i) => v + (dt / 6) * (k1[i] + 2*k2[i] + 2*k3[i] + k4[i]));
+}
+
+function simulateFault({ H, D, Xs, E_prime, V, Pm, f0 }, delta0,
+                        clearTime = 0.1, tEnd = 6.0, dt = 0.01) {
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let x = [delta0, 0];
+  let t = 0, step = 0;
+  const ode = (t, x) => {
+    const [delta, domega] = x;
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(delta);
+    return [
+      domega,
+      (omega_s / (2 * H)) * (Pm - Pe - D * domega / omega_s),
+    ];
+  };
+  while (t <= tEnd + dt / 2) {
+    if (step % 2 === 0) pts.push({ t, delta: x[0], domega: x[1] });
+    x = rk4Step(ode, t, x, dt);
+    t += dt; step++;
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SVG HELPERS
+// ═══════════════════════════════════════════════════════════════════
+const lin = (v, d0, d1, r0, r1) =>
+  r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
+
+function svgPath(data, xFn, yFn, clip) {
+  const [lo, hi] = clip || [-1e9, 1e9];
+  let d = "", on = false;
+  for (const pt of data) {
+    const x = xFn(pt), y = yFn(pt);
+    if (!isFinite(x) || !isFinite(y) || y < lo - 6 || y > hi + 6) {
+      on = false; continue;
+    }
+    d += on
+      ? `L${x.toFixed(1)} ${y.toFixed(1)}`
+      : `M${x.toFixed(1)} ${y.toFixed(1)}`;
+    on = true;
+  }
+  return d || null;
+}
+
+function niceStep(rng) {
+  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(rng) || 1)));
+  const m = rng / p;
+  return m < 2 ? p : m < 5 ? 2 * p : 5 * p;
+}
+
+const f3 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(3));
+const f2 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(2));
+const f1 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(1));
+
+// ═══════════════════════════════════════════════════════════════════
+//  PHASE PORTRAIT
+// ═══════════════════════════════════════════════════════════════════
+function PhasePortraitPlot({ sys, params }) {
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+  const W = 720, SH = 460;
+  const ml = 70, mr = 24, mt = 20, mb = 48;
+  const pw = W - ml - mr, ph = SH - mt - mb;
+  const { delta0, delta_u, omega_n, M } = sys;
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+
+  const ode = (_, x) => {
+    const Pe = (E_prime * V / Xs) * Math.sin(x[0]);
+    return [x[1], (omega_s / (2*H)) * (Pm - Pe - D * x[1] / omega_s)];
+  };
+
+  const dLo = -0.15, dHi = Math.PI + 0.15;
+  const wMax = Math.max(omega_n * 3, 1.5);
+  const Xp = d => ml + (d - dLo) / (dHi - dLo) * pw;
+  const Yp = w => mt + (wMax - w) / (2 * wMax) * ph;
+
+  // Vector field (short arrow segments)
+  const VNX = 15, VNY = 11;
+  const arrows = [];
+  const sc = 0.024 * pw / (dHi - dLo);
+  for (let i = 0; i < VNX; i++) {
+    for (let j = 0; j < VNY; j++) {
+      const d = dLo + (i + 0.5) * (dHi - dLo) / VNX;
+      const w = -wMax + (j + 0.5) * 2 * wMax / VNY;
+      const [fd, fw] = ode(0, [d, w]);
+      const mag = Math.hypot(fd, fw) || 1;
+      const dx = (fd / mag) * sc;
+      const dy = -(fw / mag) * sc * ph / (2 * wMax);
+      arrows.push({ x: Xp(d), y: Yp(w), dx, dy });
+    }
+  }
+
+  // 6 trajectories from spread ICs
+  const ICs = [
+    [delta0 + 0.4, 0], [delta0 - 0.4, 0],
+    [delta0, omega_n * 0.4], [delta0, -omega_n * 0.4],
+    [delta0 + 0.7, omega_n * 0.25], [delta0 - 0.6, -omega_n * 0.3],
+  ];
+  const trajectories = ICs.map(ic => {
+    const pts = []; let x = [...ic], t = 0;
+    for (let s = 0; s < 500; s++) {
+      pts.push({ d: x[0], w: x[1] });
+      x = rk4Step(ode, t, x, 0.04); t += 0.04;
+      if (Math.abs(x[1]) > wMax * 2.5 || x[0] < dLo - 1 || x[0] > dHi + 1) break;
+    }
+    return { pts, escaped: Math.abs(x[0] - delta0) > 1.4 };
+  });
+
+  // Separatrix — stable manifold of saddle via backward integration
+  const Ks_u = (E_prime * V / Xs) * Math.cos(delta_u);
+  const bS = D / M, cS = Ks_u / M;
+  const discS = bS * bS - 4 * cS;
+  const lamNeg = discS > 0 ? (-bS - Math.sqrt(discS)) / 2 : -bS;
+  const evMag = Math.hypot(1, lamNeg) || 1;
+  const eps = 0.07;
+  const separatrices = [
+    [delta_u + eps / evMag, lamNeg * eps / evMag],
+    [delta_u - eps / evMag, -lamNeg * eps / evMag],
+  ].map(ic => {
+    const pts = []; let x = [...ic], t = 0;
+    for (let s = 0; s < 600; s++) {
+      pts.push({ d: x[0], w: x[1] });
+      x = rk4Step(ode, t, x, -0.04); t -= 0.04; // backward
+      if (x[0] < dLo - 1 || x[0] > dHi + 1 || Math.abs(x[1]) > wMax * 2.5) break;
+    }
+    return pts;
+  });
+
+  const fault = simulateFault(params, delta0, 0.1, 4.0, 0.02);
+  const clipId = "ppclip";
+
+  return (
+    <div style={{ overflow:"auto", height:"100%", display:"flex",
+      justifyContent:"center", padding:"10px 0" }}>
+      <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:W, height:SH, maxWidth:"100%" }}>
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={ml} y={mt} width={pw} height={ph} />
+          </clipPath>
+        </defs>
+        <rect x={ml} y={mt} width={pw} height={ph} fill={K.grid} />
+        {[0,30,60,90,120,150,180].map(deg => {
+          const x = Xp(deg * Math.PI / 180);
+          return x > ml && x < ml+pw
+            ? <line key={deg} x1={x} y1={mt} x2={x} y2={mt+ph} stroke={K.border} strokeWidth={0.5} />
+            : null;
+        })}
+        {[-wMax*0.5, 0, wMax*0.5].map(w => (
+          <line key={w} x1={ml} y1={Yp(w)} x2={ml+pw} y2={Yp(w)}
+            stroke={w===0 ? `${K.muted}80` : K.border}
+            strokeWidth={w===0 ? 1 : 0.5} strokeDasharray={w===0 ? undefined : "3,3"} />
+        ))}
+        <g clipPath={`url(#${clipId})`}>
+          {arrows.map(({ x, y, dx, dy }, i) => (
+            <line key={i} x1={x-dx/2} y1={y-dy/2} x2={x+dx/2} y2={y+dy/2}
+              stroke={K.dim} strokeWidth={1.1} strokeOpacity={0.9} />
+          ))}
+          {separatrices.map((pts, i) => {
+            const p = svgPath(pts, q => Xp(q.d), q => Yp(q.w), [mt, mt+ph]);
+            return p ? <path key={i} d={p} fill="none" stroke={K.red}
+              strokeWidth={1.5} strokeDasharray="5,3" opacity={0.85} /> : null;
+          })}
+          {trajectories.map(({ pts, escaped }, i) => {
+            const p = svgPath(pts, q => Xp(q.d), q => Yp(q.w), [mt, mt+ph]);
+            return p ? <path key={i} d={p} fill="none"
+              stroke={escaped ? K.amber : K.blue} strokeWidth={1.2} opacity={0.75} /> : null;
+          })}
+          {(() => {
+            const p = svgPath(fault, q => Xp(q.delta), q => Yp(q.domega), [mt, mt+ph]);
+            return p ? <path d={p} fill="none" stroke={K.orange} strokeWidth={2} opacity={0.9} /> : null;
+          })()}
+        </g>
+        <rect x={ml} y={mt} width={pw} height={ph} fill="none" stroke={K.border} strokeWidth={1} />
+        {[0,30,60,90,120,150,180].map(deg => {
+          const x = Xp(deg * Math.PI / 180);
+          return x >= ml-1 && x <= ml+pw+1 ? (
+            <g key={deg}>
+              <line x1={x} y1={mt+ph} x2={x} y2={mt+ph+4} stroke={K.muted} strokeWidth={1} />
+              <text x={x} y={mt+ph+14} textAnchor="middle" fill={K.muted} fontSize={9}>{deg}°</text>
+            </g>
+          ) : null;
+        })}
+        {[-wMax*0.5, 0, wMax*0.5].map(w => (
+          <g key={w}>
+            <line x1={ml-4} y1={Yp(w)} x2={ml} y2={Yp(w)} stroke={K.muted} strokeWidth={1} />
+            <text x={ml-7} y={Yp(w)+3.5} textAnchor="end" fill={K.muted} fontSize={9}>{f2(w)}</text>
+          </g>
+        ))}
+        <circle cx={Xp(delta0)} cy={Yp(0)} r={6} fill={K.green} stroke={K.bg} strokeWidth={1.5} />
+        <text x={Xp(delta0)+9} y={Yp(0)+4} fill={K.green} fontSize={9}>δ₀={f1(delta0*180/Math.PI)}°</text>
+        <circle cx={Xp(delta_u)} cy={Yp(0)} r={6} fill={K.bg} stroke={K.red} strokeWidth={2} />
+        <text x={Xp(delta_u)-9} y={Yp(0)-8} fill={K.red} fontSize={9} textAnchor="end">δu={f1(delta_u*180/Math.PI)}°</text>
+        <text x={ml+pw/2} y={SH-8} textAnchor="middle" fill={K.muted} fontSize={10}>Rotor angle δ [degrees]</text>
+        <text x={14} y={mt+ph/2} textAnchor="middle" fill={K.muted} fontSize={10}
+          transform={`rotate(-90,14,${mt+ph/2})`}>Δω [rad/s]</text>
+        {[{col:K.blue,dash:undefined,lbl:"Stable traj."},
+          {col:K.amber,dash:undefined,lbl:"Unstable traj."},
+          {col:K.red,dash:"5,2",lbl:"Separatrix"},
+          {col:K.orange,dash:undefined,lbl:"Fault (tcl=0.1 s)"}
+        ].map(({col,dash,lbl},i) => (
+          <g key={i} transform={`translate(${ml+pw-126},${mt+12+i*16})`}>
+            <line x1={0} y1={6} x2={16} y2={6} stroke={col} strokeWidth={1.5} strokeDasharray={dash} />
+            <text x={20} y={9.5} fill={K.muted} fontSize={8.5}>{lbl}</text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  BIFURCATION (saddle-node: Pm → Pmax)
+// ═══════════════════════════════════════════════════════════════════
+function BifurcationPlot({ sys, params }) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const Pmax = E_prime * V / Xs;
+  const N = 200;
+  const data = Array.from({ length: N }, (_, i) => {
+    const pm = Pmax * (i + 0.5) / N * 0.999;
+    const s  = computeSmib({ H, D, Xs, E_prime, V, Pm: pm, f0 });
+    if (!s) return null;
+    return { pm, d0: s.delta0 * 180 / Math.PI, du: s.delta_u * 180 / Math.PI,
+             wn: s.omega_n, z: s.zeta };
+  }).filter(Boolean);
+
+  const W = 720, TH = 220, BH = 190;
+  const ml = 60, mr = 20, mt = 18, mb = 36;
+  const pw = W - ml - mr, pht = TH - mt - 14, phb = BH - 14 - mb;
+  const pmLo = 0, pmHi = Pmax * 1.01;
+  const Xp = pm => ml + (pm - pmLo) / (pmHi - pmLo) * pw;
+  const Yt  = deg => mt + (1 - deg / 180) * pht;
+  const maxWn = data.length ? Math.max(...data.map(d => d.wn)) * 1.05 : 2;
+  const maxZ  = Math.max(data.length ? Math.max(...data.map(d => Math.min(d.z, 3))) : 1, 0.5) * 1.1;
+  const Yb1 = w => TH + 14 + (1 - w / maxWn) * phb;
+  const Yb2 = z => TH + 14 + (1 - Math.min(z, maxZ) / maxZ) * phb;
+  const d0Path = svgPath(data, d => Xp(d.pm), d => Yt(d.d0), [mt, mt+pht]);
+  const duPath = svgPath(data, d => Xp(d.pm), d => Yt(d.du), [mt, mt+pht]);
+  const wnPath = svgPath(data, d => Xp(d.pm), d => Yb1(d.wn), [TH+14, TH+14+phb]);
+  const ztPath = svgPath(data, d => Xp(d.pm), d => Yb2(d.z),  [TH+14, TH+14+phb]);
+  const xPm = Xp(Pm), xSN = Xp(Pmax);
+  const SH = TH + BH;
+
+  return (
+    <div style={{ overflow:"auto", height:"100%", display:"flex",
+      justifyContent:"center", padding:"10px 0" }}>
+      <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:W, height:SH, maxWidth:"100%" }}>
+        {/* ── Top panel: δ0 and δu vs Pm ── */}
+        <rect x={ml} y={mt} width={pw} height={pht} fill={K.grid} />
+        {[30,60,90,120,150].map(d => (
+          <line key={d} x1={ml} y1={Yt(d)} x2={ml+pw} y2={Yt(d)} stroke={K.border} strokeWidth={0.5} />
+        ))}
+        <line x1={ml} y1={Yt(90)} x2={ml+pw} y2={Yt(90)}
+          stroke={K.muted} strokeWidth={0.6} strokeDasharray="4,3" />
+        {d0Path && <path d={d0Path} fill="none" stroke={K.blue} strokeWidth={2} />}
+        {duPath && <path d={duPath} fill="none" stroke={K.red} strokeWidth={2} strokeDasharray="6,3" />}
+        <circle cx={xSN} cy={Yt(90)} r={5} fill={K.red} opacity={0.85} />
+        <text x={xSN-6} y={Yt(90)-7} fill={K.red} fontSize={8} textAnchor="end">saddle-node</text>
+        <line x1={xPm} y1={mt} x2={xPm} y2={mt+pht} stroke={K.orange} strokeWidth={1.5} strokeDasharray="4,2" />
+        <text x={xPm+3} y={mt+10} fill={K.orange} fontSize={8}>Pm={f2(Pm)}</text>
+        <rect x={ml} y={mt} width={pw} height={pht} fill="none" stroke={K.border} />
+        {[0,30,60,90,120,150,180].map(d => (
+          <g key={d}>
+            <line x1={ml-3} y1={Yt(d)} x2={ml} y2={Yt(d)} stroke={K.muted} strokeWidth={1} />
+            <text x={ml-5} y={Yt(d)+3.5} textAnchor="end" fill={K.muted} fontSize={8.5}>{d}°</text>
+          </g>
+        ))}
+        <text x={14} y={mt+pht/2} textAnchor="middle" fill={K.muted} fontSize={9}
+          transform={`rotate(-90,14,${mt+pht/2})`}>Angle [deg]</text>
+        <line x1={ml+pw-100} y1={mt+10} x2={ml+pw-84} y2={mt+10} stroke={K.blue} strokeWidth={2} />
+        <text x={ml+pw-80} y={mt+13} fill={K.muted} fontSize={8}>δ₀ stable eq.</text>
+        <line x1={ml+pw-100} y1={mt+22} x2={ml+pw-84} y2={mt+22} stroke={K.red} strokeWidth={2} strokeDasharray="5,2" />
+        <text x={ml+pw-80} y={mt+25} fill={K.muted} fontSize={8}>δu saddle pt.</text>
+
+        {/* ── Bottom panel: ωn and ζ vs Pm ── */}
+        <rect x={ml} y={TH+14} width={pw} height={phb} fill={K.grid} />
+        {[0.25,0.5,0.75,1.0].map(fr => (
+          <line key={fr} x1={ml} y1={Yb1(maxWn*fr)} x2={ml+pw} y2={Yb1(maxWn*fr)}
+            stroke={K.border} strokeWidth={0.5} />
+        ))}
+        {wnPath && <path d={wnPath} fill="none" stroke={K.amber} strokeWidth={2} />}
+        {ztPath && <path d={ztPath} fill="none" stroke={K.green} strokeWidth={2} strokeDasharray="4,2" />}
+        <line x1={xPm} y1={TH+14} x2={xPm} y2={TH+14+phb}
+          stroke={K.orange} strokeWidth={1.5} strokeDasharray="4,2" />
+        <rect x={ml} y={TH+14} width={pw} height={phb} fill="none" stroke={K.border} />
+        {[0.25,0.5,0.75,1.0].map(fr => (
+          <g key={fr}>
+            <line x1={ml-3} y1={Yb1(maxWn*fr)} x2={ml} y2={Yb1(maxWn*fr)} stroke={K.muted} strokeWidth={1} />
+            <text x={ml-5} y={Yb1(maxWn*fr)+3.5} textAnchor="end" fill={K.amber} fontSize={8}>
+              {f2(maxWn*fr)}
+            </text>
+          </g>
+        ))}
+        <text x={14} y={TH+14+phb/2} textAnchor="middle" fill={K.amber} fontSize={9}
+          transform={`rotate(-90,14,${TH+14+phb/2})`}>ωn [r/s]</text>
+        <line x1={ml+pw-100} y1={TH+20} x2={ml+pw-84} y2={TH+20} stroke={K.amber} strokeWidth={2} />
+        <text x={ml+pw-80} y={TH+23} fill={K.muted} fontSize={8}>ωn (rad/s)</text>
+        <line x1={ml+pw-100} y1={TH+32} x2={ml+pw-84} y2={TH+32} stroke={K.green} strokeWidth={2} strokeDasharray="4,2" />
+        <text x={ml+pw-80} y={TH+35} fill={K.muted} fontSize={8}>ζ (right axis)</text>
+        {/* ζ right-axis ticks */}
+        {[0.25,0.5,0.75,1.0].map(fr => (
+          <g key={fr}>
+            <line x1={ml+pw} y1={Yb2(maxZ*fr)} x2={ml+pw+3} y2={Yb2(maxZ*fr)} stroke={K.muted} strokeWidth={1} />
+            <text x={ml+pw+5} y={Yb2(maxZ*fr)+3.5} fill={K.green} fontSize={8}>{f2(maxZ*fr)}</text>
+          </g>
+        ))}
+        {/* Shared X-axis */}
+        {[0,0.2,0.4,0.6,0.8,1.0].map(fr => {
+          const pm = Pmax * fr, x = Xp(pm);
+          return (
+            <g key={fr}>
+              <line x1={x} y1={SH-mb} x2={x} y2={SH-mb+4} stroke={K.muted} strokeWidth={1} />
+              <text x={x} y={SH-mb+14} textAnchor="middle" fill={K.muted} fontSize={9}>{f2(pm)}</text>
+              <line x1={x} y1={mt} x2={x} y2={mt+pht} stroke={K.border} strokeWidth={0.3} />
+              <line x1={x} y1={TH+14} x2={x} y2={TH+14+phb} stroke={K.border} strokeWidth={0.3} />
+            </g>
+          );
+        })}
+        <text x={ml+pw/2} y={SH-4} textAnchor="middle" fill={K.muted} fontSize={10}>
+          Mechanical power Pm [p.u.]
+        </text>
+        <text x={xSN+4} y={TH+14+phb-6} fill={K.red} fontSize={8}>← Pmax={f2(Pmax)}</text>
+      </svg>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SYSTEM TAB
+// ═══════════════════════════════════════════════════════════════════
+function SystemPanel({ sys, params }) {
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const { omega_s, M, Ks, omega_n, zeta, lambda_re, lambda_im, freq_Hz, tau, Pmax, delta0, delta_u } = sys;
+
+  // A, B, C matrices
+  const A21 = -Ks / M, A22 = -D / M;
+  const B2  = omega_s / (2 * H);
+  const AB1 = 1 * B2, AB2 = A22 * B2; // A*B: col 1 of Mc = B = [0, B2], col 2 = AB = [A12*B2, A22*B2]
+  const CA1 = A21, CA2 = A22;          // CA = [0,1]*A = [A21, A22] = [-Ks/M, -D/M]
+  const detMc = Math.abs(B2 * AB1);    // = (ωs/2H)²
+  const detOc = Math.abs(Ks / M);      // = Ks/M
+
+  // H₂ norm: H(s)=(ωs/2H)·s/(s²+(D/M)s+Ks/M) → ‖H‖₂ = n1/√(2·D/M)
+  const n1 = omega_s / (2 * H), a1 = D / M;
+  const H2 = a1 > 1e-12 ? n1 / Math.sqrt(2 * a1) : Infinity;
+
+  // Eigenvalue sensitivity (numerical ±1% per param)
+  const sensKeys   = ["H","D","Xs","Pm","E_prime"];
+  const sensLabels = ["H","D","Xs","Pm","E′"];
+  const sensColors = [K.amber, K.green, K.orange, K.red, K.purple];
+  const dh = 0.01;
+  const sensData = sensKeys.map(k => {
+    const hi = computeSmib({ ...params, [k]: params[k] * (1+dh) });
+    const lo = computeSmib({ ...params, [k]: params[k] * (1-dh) });
+    if (!hi || !lo) return { dRe: 0, dWn: 0 };
+    return {
+      dRe: Math.abs((hi.lambda_re - lo.lambda_re) / (2*dh*params[k])),
+      dWn: Math.abs((hi.omega_n  - lo.omega_n)  / (2*dh*params[k])),
+    };
+  });
+  const maxRe = Math.max(...sensData.map(s => s.dRe), 1e-12);
+  const maxWn = Math.max(...sensData.map(s => s.dWn), 1e-12);
+
+  const Sec = ({ title, col, children }) => (
+    <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:6,
+      padding:"10px 12px" }}>
+      <div style={{ fontSize:9, letterSpacing:"0.14em", textTransform:"uppercase",
+        color: col || K.orange, marginBottom:8, fontWeight:700 }}>{title}</div>
+      {children}
+    </div>
+  );
+  const Row = ({ label, value, color, sub }) => (
+    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline",
+      padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10.5 }}>
+      <span style={{ color:K.muted }}>{label}</span>
+      <span style={{ color: color || K.text, fontVariantNumeric:"tabular-nums", textAlign:"right" }}>
+        {value}{sub && <span style={{ color:K.muted, fontSize:8.5, marginLeft:4 }}>{sub}</span>}
+      </span>
+    </div>
+  );
+  const MRow = ({ vals, color }) => (
+    <div style={{ display:"flex", gap:10, padding:"2px 0", fontSize:10.5,
+      fontFamily:"monospace", color: color || K.text }}>
+      {vals.map((v,i) => (
+        <span key={i} style={{ width:72, textAlign:"right" }}>
+          {typeof v === "number" ? (v >= 0 ? " " : "") + f3(v) : v}
+        </span>
+      ))}
+    </div>
+  );
+
+  return (
+    <div style={{ overflow:"auto", height:"100%", padding:"12px 16px" }}>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:10, maxWidth:1100 }}>
+
+        <Sec title="State-Space Matrices">
+          <div style={{ fontSize:9, color:K.blue, marginBottom:3 }}>A  (2×2)</div>
+          <div style={{ background:K.bg, borderRadius:4, padding:"6px 8px", marginBottom:8 }}>
+            <MRow vals={[0, 1]} color={K.blue} />
+            <MRow vals={[A21, A22]} color={K.blue} />
+          </div>
+          <div style={{ fontSize:9, color:K.green, marginBottom:3 }}>B  (Pm input)</div>
+          <div style={{ background:K.bg, borderRadius:4, padding:"6px 8px" }}>
+            <MRow vals={[0]} color={K.green} />
+            <MRow vals={[B2]} color={K.green} />
+          </div>
+          <div style={{ fontSize:8.5, color:K.muted, marginTop:6, lineHeight:1.7 }}>
+            A₂₁ = −Ks/M = {f3(A21)}<br/>
+            A₂₂ = −D/M = {f3(A22)}<br/>
+            B₂ = ωs/2H = {f3(B2)}
+          </div>
+        </Sec>
+
+        <Sec title="Modal Analysis">
+          <Row label="ωn" value={`${f3(omega_n)} rad/s`} color={K.amber} />
+          <Row label="fn" value={`${f3(freq_Hz)} Hz`} color={K.amber} />
+          <Row label="ζ" value={f3(zeta)} color={zeta >= 0.05 ? K.green : K.red}
+            sub={zeta < 0.05 ? "⚠ low" : ""} />
+          <Row label="σ (decay)" value={`${f3(-lambda_re)} s⁻¹`} color={K.blue} />
+          <Row label="ωd (damped)" value={`${f3(lambda_im)} rad/s`} color={K.blue} />
+          <Row label="τ (time const.)" value={`${f3(tau)} s`} color={K.teal} />
+          <Row label="Ks (sync. coeff.)" value={`${f3(Ks)} p.u.`} color={K.purple} />
+          <Row label="M (inertia coeff.)" value={`${f3(M)} s²/rad`} color={K.amber} />
+          <Row label="H₂ norm ‖TΔω/Pm‖₂"
+            value={isFinite(H2) ? `${f3(H2)} (r/s)/p.u.` : "∞"}
+            color={K.teal} sub="freq. quality" />
+          <Row label="Pmax = E′V/Xs" value={`${f3(Pmax)} p.u.`} color={K.blue} />
+          <Row label="Security margin" value={`${f1((delta_u-delta0)*180/Math.PI)}°`}
+            color={(delta_u-delta0)*180/Math.PI < 30 ? K.red : K.green} />
+        </Sec>
+
+        <Sec title="Controllability &amp; Observability">
+          <div style={{ fontSize:9, color:K.blue, marginBottom:3 }}>Mc = [B | AB]  (from Pm)</div>
+          <div style={{ background:K.bg, borderRadius:4, padding:"6px 8px", marginBottom:4 }}>
+            <MRow vals={[0, AB1]} color={K.blue} />
+            <MRow vals={[B2, AB2]} color={K.blue} />
+          </div>
+          <div style={{ fontSize:9, color:K.muted, marginBottom:10 }}>
+            rank = 2 ✓ &nbsp; |det| = {f3(detMc)}
+          </div>
+          <div style={{ fontSize:9, color:K.purple, marginBottom:3 }}>Oc = [C ; CA]  (y = Δω)</div>
+          <div style={{ background:K.bg, borderRadius:4, padding:"6px 8px", marginBottom:4 }}>
+            <MRow vals={[0, 1]} color={K.purple} />
+            <MRow vals={[CA1, CA2]} color={K.purple} />
+          </div>
+          <div style={{ fontSize:9, color:K.muted }}>
+            rank = 2 ✓ &nbsp; |det| = Ks/M = {f3(detOc)}
+          </div>
+        </Sec>
+
+        <Sec title="Eigenvalue Sensitivity  |∂/∂π|" col={K.teal}>
+          <div style={{ fontSize:9, color:K.muted, marginBottom:6 }}>
+            Numerical ±1% perturbation per parameter
+          </div>
+          {sensKeys.map((k, i) => {
+            const { dRe, dWn } = sensData[i];
+            return (
+              <div key={k} style={{ display:"flex", alignItems:"center", gap:6,
+                padding:"4px 0", borderBottom:`1px solid ${K.border}` }}>
+                <span style={{ color:sensColors[i], fontWeight:700, fontSize:13, width:20 }}>
+                  {sensLabels[i]}
+                </span>
+                <div style={{ flex:1, display:"flex", flexDirection:"column", gap:2 }}>
+                  <div style={{ height:5, background:K.bg, borderRadius:2, overflow:"hidden" }}>
+                    <div style={{ width:`${(dRe/maxRe)*100}%`, height:"100%",
+                      background:K.blue, borderRadius:2 }} />
+                  </div>
+                  <div style={{ height:5, background:K.bg, borderRadius:2, overflow:"hidden" }}>
+                    <div style={{ width:`${(dWn/maxWn)*100}%`, height:"100%",
+                      background:K.amber, borderRadius:2 }} />
+                  </div>
+                </div>
+                <div style={{ fontSize:8.5, color:K.muted, width:80, textAlign:"right",
+                  fontVariantNumeric:"tabular-nums" }}>
+                  {f3(dRe)}<br/>{f3(dWn)}
+                </div>
+              </div>
+            );
+          })}
+          <div style={{ marginTop:6, fontSize:8.5, color:K.muted }}>
+            <span style={{ color:K.blue }}>■</span> |∂Re(λ)/∂π| &nbsp;
+            <span style={{ color:K.amber }}>■</span> |∂ωn/∂π|
+          </div>
+        </Sec>
+
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  POWER-ANGLE CURVE
+// ═══════════════════════════════════════════════════════════════════
+function PowerAnglePlot({ sys, params }) {
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+
+  const W = 720, H = 380;
+  const ml = 56, mr = 24, mt = 20, mb = 40;
+  const ph = H - mt - mb;
+  const yMax = sys.Pmax * 1.15;
+
+  const Xd = rad => lin(rad, 0, Math.PI, ml, W - mr);
+  const Yp = pw  => lin(pw,  0, yMax,   H - mb, mt);
+
+  const curveData = Array.from({ length: 300 }, (_, i) => {
+    const delta = (i / 299) * Math.PI;
+    return { delta, Pe: sys.Pmax * Math.sin(delta) };
+  });
+  const curvePath = svgPath(curveData, d => Xd(d.delta), d => Yp(d.Pe), [mt-2, H-mb+2]);
+
+  const yStep = niceStep(yMax / 4);
+  const yTicks = [];
+  for (let y = 0; y <= yMax + yStep / 2; y += yStep) yTicks.push(y);
+  const xDeg = [0, 30, 60, 90, 120, 150, 180];
+  const d0deg = sys.delta0 * 180 / Math.PI;
+
+  return (
+    <div style={{ width:"100%", height:"100%", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ flex:1, minHeight:0, width:"100%", display:"block" }}>
+        <rect x={ml} y={mt} width={W-ml-mr} height={ph} fill={K.grid} />
+        {yTicks.map(y => (
+          <g key={y}>
+            <line x1={ml} x2={W-mr} y1={Yp(y)} y2={Yp(y)} stroke={K.border} strokeWidth={y===0?1.2:0.6} />
+            <text x={ml-6} y={Yp(y)+4} textAnchor="end" fontSize={9} fill={K.muted}>{y.toFixed(1)}</text>
+          </g>
+        ))}
+        {xDeg.map(deg => (
+          <g key={deg}>
+            <line x1={Xd(deg*Math.PI/180)} x2={Xd(deg*Math.PI/180)} y1={mt} y2={H-mb} stroke={K.border} strokeWidth={0.6} />
+            <text x={Xd(deg*Math.PI/180)} y={H-mb+14} textAnchor="middle" fontSize={9} fill={K.muted}>{deg}°</text>
+          </g>
+        ))}
+        <text x={W/2} y={H-2} textAnchor="middle" fontSize={10} fill={K.muted}>Rotor angle δ [degrees]</text>
+        <text x={12} y={mt+ph/2} textAnchor="middle" fontSize={10} fill={K.muted}
+          transform={`rotate(-90,12,${mt+ph/2})`}>Power [p.u.]</text>
+        {curvePath && <path d={curvePath} fill="none" stroke={K.blue} strokeWidth={2.5} />}
+        {/* Pm line */}
+        <line x1={ml} x2={W-mr} y1={Yp(params.Pm)} y2={Yp(params.Pm)}
+          stroke={K.red} strokeWidth={1.5} strokeDasharray="6,3" />
+        <text x={W-mr-4} y={Yp(params.Pm)-5} textAnchor="end" fontSize={9} fill={K.red}>
+          Pm={params.Pm.toFixed(2)}
+        </text>
+        {/* Stable eq */}
+        <line x1={Xd(sys.delta0)} x2={Xd(sys.delta0)} y1={mt} y2={H-mb}
+          stroke={K.green} strokeWidth={1.2} strokeDasharray="4,3" />
+        <circle cx={Xd(sys.delta0)} cy={Yp(params.Pm)} r={6}
+          fill={K.green} stroke={K.bg} strokeWidth={1.5} />
+        <text x={Xd(sys.delta0)+8} y={Yp(params.Pm)-8} fontSize={9} fill={K.green}>
+          δ₀={d0deg.toFixed(1)}°
+        </text>
+        {/* Unstable eq */}
+        <line x1={Xd(sys.delta_u)} x2={Xd(sys.delta_u)} y1={mt} y2={H-mb}
+          stroke={K.amber} strokeWidth={1} strokeDasharray="2,4" opacity={0.6} />
+        <circle cx={Xd(sys.delta_u)} cy={Yp(params.Pm)} r={5}
+          fill="none" stroke={K.amber} strokeWidth={1.5} />
+        <text x={Xd(sys.delta_u)+8} y={Yp(params.Pm)-8} fontSize={9} fill={K.amber}>
+          δᵤ={f1(sys.delta_u*180/Math.PI)}°
+        </text>
+        <text x={W-mr-4} y={Yp(sys.Pmax)-5} textAnchor="end" fontSize={9} fill={K.blue}>
+          Pmax={sys.Pmax.toFixed(3)}
+        </text>
+      </svg>
+      <div style={{ background:K.surf, borderTop:`1px solid ${K.border}`,
+        padding:"8px 20px", display:"flex", gap:12, flexWrap:"wrap", flexShrink:0 }}>
+        {[
+          { l:"Pmax", v:`${sys.Pmax.toFixed(3)} p.u.`, c:K.blue   },
+          { l:"δ₀",   v:`${d0deg.toFixed(2)}°`,         c:K.green  },
+          { l:"δᵤ",   v:`${f1(sys.delta_u*180/Math.PI)}°`, c:K.amber },
+          { l:"Ks",   v:`${f3(sys.Ks)} p.u./rad`,       c:K.orange },
+          { l:"M",    v:`${f3(sys.M)} s²/rad`,           c:K.purple },
+        ].map(({ l, v, c }) => (
+          <span key={l} style={{ background:K.card, border:`1px solid ${c}33`, color:c,
+            padding:"3px 9px", borderRadius:4, fontSize:10.5 }}>{l} = {v}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  POLE MAP
+// ═══════════════════════════════════════════════════════════════════
+function PoleMapPlot({ sys, params }) {
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+
+  const W = 440, H = 380;
+  const pad = 48;
+  const axRange = Math.max(sys.omega_n * 1.6, Math.abs(sys.sigma) * 2.5, 2);
+  const Xc = v => lin(v, -axRange, axRange, pad, W - pad);
+  const Yc = v => lin(v, -axRange, axRange, H - pad, pad);
+
+  const circleData = Array.from({ length: 200 }, (_, i) => {
+    const th = (i / 199) * 2 * Math.PI;
+    return { x: sys.omega_n * Math.cos(th), y: sys.omega_n * Math.sin(th) };
+  });
+  const circlePath = svgPath(circleData, d => Xc(d.x), d => Yc(d.y));
+
+  const step = niceStep(axRange / 3);
+  const ticks = [];
+  for (let v = -axRange; v <= axRange + step / 2; v += step) {
+    const r = Math.round(v * 1000) / 1000;
+    if (Math.abs(r) > 0.001) ticks.push(r);
+  }
+
+  const zetaAngle = sys.zeta < 1 ? Math.acos(Math.min(sys.zeta, 1)) : 0;
+
+  return (
+    <div style={{ width:"100%", height:"100%", display:"flex", overflow:"hidden" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ flexShrink:0, width:W, height:"100%", display:"block" }}>
+        <rect x={pad} y={pad} width={W-2*pad} height={H-2*pad} fill={K.grid} />
+        {ticks.map(v => (
+          <g key={v}>
+            <line x1={Xc(v)} x2={Xc(v)} y1={pad} y2={H-pad} stroke={K.border} strokeWidth={0.6} />
+            <line x1={pad} x2={W-pad} y1={Yc(v)} y2={Yc(v)} stroke={K.border} strokeWidth={0.6} />
+            <text x={Xc(v)} y={H-pad+12} textAnchor="middle" fontSize={8} fill={K.muted}>{v.toFixed(1)}</text>
+            <text x={pad-4} y={Yc(v)+3} textAnchor="end" fontSize={8} fill={K.muted}>{v.toFixed(1)}</text>
+          </g>
+        ))}
+        <line x1={pad} x2={W-pad} y1={Yc(0)} y2={Yc(0)} stroke={K.muted} strokeWidth={1} />
+        <line x1={Xc(0)} x2={Xc(0)} y1={pad} y2={H-pad} stroke={K.muted} strokeWidth={1} />
+        <text x={W-pad+2} y={Yc(0)+4} fontSize={10} fill={K.muted}>σ</text>
+        <text x={Xc(0)+4} y={pad-4} fontSize={10} fill={K.muted}>jω</text>
+        <text x={W/2} y={H-4} textAnchor="middle" fontSize={9} fill={K.muted}>Real [rad/s]</text>
+        <text x={10} y={H/2} textAnchor="middle" fontSize={9} fill={K.muted}
+          transform={`rotate(-90,10,${H/2})`}>Imaginary [rad/s]</text>
+        {circlePath && (
+          <path d={circlePath} fill="none" stroke={K.blue}
+            strokeWidth={1.2} strokeDasharray="5,3" opacity={0.5} />
+        )}
+        {sys.lambda_im > 0.001 && zetaAngle > 0 && (
+          <>
+            <line x1={Xc(0)} y1={Yc(0)}
+              x2={Xc(-axRange * Math.cos(zetaAngle))} y2={Yc( axRange * Math.sin(zetaAngle))}
+              stroke={K.green} strokeWidth={1} strokeDasharray="3,4" opacity={0.4} />
+            <line x1={Xc(0)} y1={Yc(0)}
+              x2={Xc(-axRange * Math.cos(zetaAngle))} y2={Yc(-axRange * Math.sin(zetaAngle))}
+              stroke={K.green} strokeWidth={1} strokeDasharray="3,4" opacity={0.4} />
+          </>
+        )}
+        {[sys.lambda_im, -sys.lambda_im].map((im, i) => (
+          <g key={i}>
+            <line x1={Xc(sys.lambda_re)-7} x2={Xc(sys.lambda_re)+7} y1={Yc(im)} y2={Yc(im)}
+              stroke={K.red} strokeWidth={2.2} />
+            <line x1={Xc(sys.lambda_re)} x2={Xc(sys.lambda_re)} y1={Yc(im)-7} y2={Yc(im)+7}
+              stroke={K.red} strokeWidth={2.2} />
+          </g>
+        ))}
+        <text x={Xc(sys.lambda_re)+10} y={Yc(sys.lambda_im)-4} fontSize={9} fill={K.red}>
+          {f3(sys.lambda_re)}+j{f3(sys.lambda_im)}
+        </text>
+        {sys.lambda_im > 0.001 && (
+          <text x={Xc(sys.lambda_re)+10} y={Yc(-sys.lambda_im)+13} fontSize={9} fill={K.red}>
+            {f3(sys.lambda_re)}−j{f3(sys.lambda_im)}
+          </text>
+        )}
+        <text x={Xc(sys.omega_n * 0.65)} y={Yc(sys.omega_n * 0.65)-5}
+          fontSize={9} fill={K.blue} opacity={0.8}>ωn={f3(sys.omega_n)}</text>
+      </svg>
+
+      <div style={{ flex:1, padding:"20px 24px", display:"flex", flexDirection:"column",
+        gap:10, overflowY:"auto", borderLeft:`1px solid ${K.border}` }}>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:4 }}>
+          Electromechanical Mode
+        </div>
+        {[
+          { label:"Natural freq ωn", val:`${f3(sys.omega_n)} rad/s`, col:K.blue   },
+          { label:"Frequency fn",    val:`${f3(sys.freq_Hz)} Hz`,     col:K.blue   },
+          { label:"Damping ratio ζ", val:f3(sys.zeta),                col:sys.zeta >= 0.05 ? K.green : K.amber },
+          { label:"Decay rate σ",    val:`${f3(sys.sigma)} rad/s`,    col:K.teal   },
+          { label:"Time constant τ", val:`${f2(sys.tau)} s`,          col:K.teal   },
+          { label:"Stability",       val:sys.stable ? "STABLE" : "UNSTABLE",
+            col:sys.stable ? K.green : K.red },
+        ].map(({ label, val, col }) => (
+          <div key={label} style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:6, padding:"9px 12px" }}>
+            <div style={{ fontSize:9, color:K.muted, letterSpacing:"0.12em",
+              textTransform:"uppercase", marginBottom:3 }}>{label}</div>
+            <div style={{ fontSize:15, color:col, fontWeight:700 }}>{val}</div>
+          </div>
+        ))}
+        <div style={{ marginTop:4, color:K.muted, fontSize:10, lineHeight:1.7 }}>
+          <div style={{ color:K.white, fontSize:11, marginBottom:6 }}>A matrix</div>
+          <div style={{ fontFamily:"monospace", background:K.card, padding:"8px 12px",
+            borderRadius:4, border:`1px solid ${K.border}`, fontSize:11 }}>
+            <div>[ 0,      1     ]</div>
+            <div>[ {f3(-sys.Ks/sys.M)},  {f3(-params.D/sys.M)} ]</div>
+          </div>
+          <div style={{ marginTop:5, fontSize:9 }}>
+            −Ks/M = {f3(-sys.Ks/sys.M)} &nbsp;·&nbsp; −D/M = {f3(-params.D/sys.M)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TIME DOMAIN
+// ═══════════════════════════════════════════════════════════════════
+function TimeDomainPlot({ sys, params }) {
+  const [clearTime, setClearTime] = useState(0.1);
+
+  const tdData = useMemo(() => {
+    if (!sys) return null;
+    return simulateFault(params, sys.delta0, clearTime, 6.0, 0.01);
+  }, [sys, params, clearTime]);
+
+  if (!sys || !tdData) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+
+  const W = 720, H = 380;
+  const ml = 56, mr = 24, mt = 14, mb = 30;
+  const tEnd = tdData[tdData.length - 1].t;
+  const mid  = mt + (H - mt - mb) / 2 - 6;
+  const sep  = 10;
+
+  const deltaDegs = tdData.map(d => d.delta * 180 / Math.PI);
+  const dMin = Math.min(...deltaDegs), dMax = Math.max(...deltaDegs);
+  const dPad = (dMax - dMin) * 0.15 + 5;
+
+  const domegaVals = tdData.map(d => d.domega);
+  const wMin = Math.min(...domegaVals), wMax = Math.max(...domegaVals);
+  const wPad = (wMax - wMin) * 0.15 + 0.1;
+
+  const Xt = t => lin(t, 0, tEnd, ml, W - mr);
+  const Yd = v => lin(v, dMin - dPad, dMax + dPad, mid - 2, mt);
+  const Yw = v => lin(v, wMin - wPad, wMax + wPad, H - mb, mid + sep);
+
+  const deltaPath  = svgPath(tdData, d => Xt(d.t), d => Yd(d.delta * 180 / Math.PI), [mt-2, mid]);
+  const domegaPath = svgPath(tdData, d => Xt(d.t), d => Yw(d.domega), [mid+sep-2, H-mb+2]);
+
+  const d0deg   = sys.delta0 * 180 / Math.PI;
+  const tStep   = niceStep(tEnd / 5);
+
+  return (
+    <div style={{ width:"100%", height:"100%", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+      <div style={{ background:K.surf, borderBottom:`1px solid ${K.border}`,
+        padding:"6px 20px", display:"flex", alignItems:"center", gap:12, flexShrink:0 }}>
+        <span style={{ fontSize:10, color:K.muted }}>Fault clear time:</span>
+        <input type="range" min={0.02} max={0.5} step={0.01} value={clearTime}
+          onChange={e => setClearTime(+e.target.value)}
+          style={{ accentColor:K.red, width:160, cursor:"pointer" }} />
+        <span style={{ background:K.card, border:`1px solid ${K.red}44`, color:K.red,
+          padding:"2px 8px", borderRadius:3, fontSize:11 }}>
+          t_c = {clearTime.toFixed(2)} s
+        </span>
+        <span style={{ color:K.muted, fontSize:10 }}>
+          (3-phase fault: Pe→0, cleared at t_c)
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ flex:1, minHeight:0, width:"100%", display:"block" }}>
+        <rect x={ml} y={mt}     width={W-ml-mr} height={mid-mt-2}     fill={K.grid} />
+        <rect x={ml} y={mid+sep} width={W-ml-mr} height={H-mb-mid-sep} fill={K.grid} />
+        {Array.from({ length: Math.floor(tEnd / tStep) + 1 }, (_, i) => i * tStep)
+          .filter(t => t <= tEnd + 0.01).map(t => (
+          <g key={t}>
+            <line x1={Xt(t)} x2={Xt(t)} y1={mt} y2={H-mb} stroke={K.border} strokeWidth={0.6} />
+            <text x={Xt(t)} y={H-mb+12} textAnchor="middle" fontSize={8.5} fill={K.muted}>
+              {t.toFixed(1)}s
+            </text>
+          </g>
+        ))}
+        <line x1={Xt(clearTime)} x2={Xt(clearTime)} y1={mt} y2={H-mb}
+          stroke={K.red} strokeWidth={1.2} strokeDasharray="4,3" opacity={0.8} />
+        <text x={Xt(clearTime)+4} y={mt+12} fontSize={9} fill={K.red}>
+          t_c={clearTime.toFixed(2)}s
+        </text>
+        <line x1={ml} x2={W-mr} y1={Yd(d0deg)} y2={Yd(d0deg)}
+          stroke={K.muted} strokeWidth={0.8} strokeDasharray="3,4" />
+        <line x1={ml} x2={W-mr} y1={Yw(0)} y2={Yw(0)}
+          stroke={K.muted} strokeWidth={0.8} strokeDasharray="3,4" />
+        {deltaPath  && <path d={deltaPath}  fill="none" stroke={K.blue}  strokeWidth={2} />}
+        {domegaPath && <path d={domegaPath} fill="none" stroke={K.green} strokeWidth={2} />}
+        <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [degrees]</text>
+        <text x={ml+8} y={mid+sep+14} fontSize={9} fill={K.green}>Δω [rad/s]</text>
+        <text x={W/2}  y={H-2} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
+      </svg>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  THEORY PANEL
+// ═══════════════════════════════════════════════════════════════════
+function TheoryPanel({ sys, params }) {
+  const { H, D, Xs, E_prime, V, f0 } = params;
+  const omega_s_val = 2 * Math.PI * f0;
+  // Fast eigenvalue for RK4 stability limit
+  const fastLam = sys
+    ? (sys.lambda_im > 0
+        ? sys.omega_n
+        : sys.sigma + Math.sqrt(Math.max(0, sys.sigma * sys.sigma - sys.omega_n * sys.omega_n)))
+    : 1;
+  const slowLam = sys
+    ? (sys.lambda_im > 0
+        ? sys.sigma
+        : Math.abs(-sys.sigma + Math.sqrt(Math.max(0, sys.sigma * sys.sigma - sys.omega_n * sys.omega_n))))
+    : 1;
+  const h_max_rk4 = 2.785 / (fastLam || 1);
+  const stiffRatio = slowLam > 1e-12 ? fastLam / slowLam : Infinity;
+  // BDF1 Jacobian at current δ₀ with h = 0.01 s
+  const h_d = 0.01;
+  const j11 = 1 / h_d, j12 = -1, j13 = 0;
+  const j21 = 0, j22 = 1 / h_d + D / (2 * H), j23 = omega_s_val / (2 * H);
+  const j31 = sys ? -(E_prime * V / Xs) * Math.cos(sys.delta0) : 0, j32 = 0, j33 = 1;
+  const eqRows = [
+    ["States",           "δ (rotor angle),  Δω (speed deviation)"],
+    ["Swing eq.",        "dδ/dt  = Δω"],
+    ["",                 "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
+    ["Electrical power", "Pe = (E′·V / Xs)·sin(δ)"],
+    ["Inertia coeff M",  "M = 2H / ωs"],
+    ["Sync. coeff Ks",   "Ks = (E′·V/Xs)·cos(δ0)"],
+    ["A matrix",         "A = [[ 0, 1 ], [−Ks/M, −D/M]]"],
+    ["Natural freq ωn",  "ωn = √(Ks / M)"],
+    ["Damping ratio ζ",  "ζ  = D / (2·√(Ks·M))"],
+    ["Eigenvalues λ",    "λ = −D/(2M) ± j·√(Ks/M − (D/2M)²)"],
+  ];
+
+  const influences = [
+    { p:"H ↑",   e:"M ↑  →  ωn ↓, ζ ↓",  d:"Higher inertia slows both frequency and damping", c:K.amber  },
+    { p:"D ↑",   e:"ζ ↑ (only)",            d:"Damping only affects ζ, not ωn",                 c:K.green  },
+    { p:"Xs ↑",  e:"Ks ↓  →  ωn ↓, ζ ↓",  d:"Weaker coupling reduces synchronising torque",    c:K.orange },
+    { p:"Pm ↑",  e:"δ0 ↑  →  Ks ↓",        d:"Higher loading pushes δ0 toward 90°, reducing Ks",c:K.red   },
+    { p:"E′ ↑",  e:"Ks ↑  →  ωn ↑, ζ ↑",  d:"Higher excitation increases synchronising torque",c:K.purple },
+  ];
+
+  return (
+    <div style={{ width:"100%", height:"100%", overflowY:"auto",
+      padding:"24px 32px", display:"grid", gridTemplateColumns:"1fr 1fr", gap:24 }}>
+      <div>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:14 }}>
+          Model Equations
+        </div>
+        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, overflow:"hidden" }}>
+          {eqRows.map(([label, eq], i) => (
+            <div key={i} style={{ display:"grid", gridTemplateColumns:"160px 1fr",
+              borderBottom: i < eqRows.length-1 ? `1px solid ${K.border}` : "none",
+              padding:"9px 14px", background: i%2===0 ? "transparent" : K.surf }}>
+              <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.08em",
+                textTransform:"uppercase", paddingTop:1 }}>{label}</div>
+              <div style={{ color:K.teal, fontSize:11, fontFamily:"monospace",
+                whiteSpace:"pre" }}>{eq}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:14 }}>
+          Parameter Influence on Mode
+        </div>
+        <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+          {influences.map(({ p, e, d, c }) => (
+            <div key={p} style={{ background:K.card, border:`1px solid ${c}33`,
+              borderRadius:6, padding:"10px 14px" }}>
+              <div style={{ display:"flex", alignItems:"baseline", gap:12, marginBottom:4 }}>
+                <span style={{ color:c, fontWeight:700, fontSize:14,
+                  fontFamily:"monospace", minWidth:36 }}>{p}</span>
+                <span style={{ color:K.white, fontSize:12, fontFamily:"monospace" }}>{e}</span>
+              </div>
+              <div style={{ color:K.muted, fontSize:10 }}>{d}</div>
+            </div>
+          ))}
+        </div>
+        {sys && (
+          <div style={{ marginTop:16, background:K.card, border:`1px solid ${K.blue}33`,
+            borderRadius:6, padding:"12px 14px" }}>
+            <div style={{ color:K.blue, fontSize:11, fontWeight:700, marginBottom:8 }}>
+              Current Values
+            </div>
+            {[
+              { l:"ωs",   v:`${sys.omega_s.toFixed(2)} rad/s` },
+              { l:"M",    v:`${f3(sys.M)} s²/rad` },
+              { l:"Pmax", v:`${f3(sys.Pmax)} p.u.` },
+              { l:"δ₀",   v:`${(sys.delta0*180/Math.PI).toFixed(2)}°` },
+              { l:"Ks",   v:`${f3(sys.Ks)} p.u./rad` },
+              { l:"ωn",   v:`${f3(sys.omega_n)} rad/s` },
+              { l:"ζ",    v:f3(sys.zeta) },
+            ].map(({ l, v }) => (
+              <div key={l} style={{ display:"flex", justifyContent:"space-between",
+                padding:"2px 0", fontSize:11, borderBottom:`1px solid ${K.border}` }}>
+                <span style={{ color:K.muted }}>{l}</span>
+                <span style={{ color:K.teal, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── DAE vs ODE Formulation (full-width) ── */}
+      <div style={{ gridColumn:"1/-1" }}>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:14, marginTop:8 }}>
+          DAE vs ODE Formulation  <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>
+            (Appendix A — didactic BDF1-Newton)
+          </span>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+
+          {/* Left: why keep Pe explicit */}
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+            padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:10, letterSpacing:"0.14em",
+              textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+              ODE form (substituted) vs DAE form (explicit Pe)
+            </div>
+            {[
+              ["ODE — 2 states",  "x = [δ, Δω]ᵀ"],
+              ["",                "Pe substituted: Pe = (E′V/Xs)·sin(δ)"],
+              ["",                "Works only when Xs is constant"],
+              ["DAE — 3 states",  "x = [δ, Δω, Pe]ᵀ"],
+              ["Differential",    "dδ/dt = Δω"],
+              ["Differential",    "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
+              ["Algebraic",       "0 = Pe − (E′V/Xs)·sin(δ)"],
+              ["Mass matrix",     "M_dae = diag(1, 1, 0)"],
+              ["",                "zeros mark algebraic rows"],
+              ["Why DAE?",        "3rd+ order: E′q is a state → Xs_eff varies →"],
+              ["",                "Pe = (E′q·V/X′d)·sin(δ) cannot be pre-substituted"],
+            ].map(([lbl, txt], i) => (
+              <div key={i} style={{ display:"grid", gridTemplateColumns:"110px 1fr",
+                padding:"5px 0",
+                borderBottom: i < 10 ? `1px solid ${K.border}` : "none",
+                background: i % 2 === 0 ? "transparent" : `${K.surf}88` }}>
+                <span style={{ color:K.muted, fontSize:9, letterSpacing:"0.07em",
+                  textTransform: lbl ? "uppercase" : "none", paddingTop:2 }}>{lbl}</span>
+                <span style={{ color: lbl === "DAE — 3 states" ? K.green
+                  : lbl === "ODE — 2 states" ? K.blue
+                  : lbl === "Algebraic" ? K.red
+                  : lbl === "Mass matrix" ? K.amber
+                  : K.teal, fontSize:10.5, fontFamily:"monospace",
+                  whiteSpace:"pre-wrap" }}>{txt}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Right: BDF1 equations + Jacobian + stability */}
+          <div>
+            <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+              padding:"14px 16px", marginBottom:12 }}>
+              <div style={{ color:K.purple, fontSize:10, letterSpacing:"0.14em",
+                textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+                BDF1 at step n→n+1: solve F(xₙ₊₁)=0
+              </div>
+              {[
+                ["F₁", "= (δ − δₙ)/h − Δω = 0"],
+                ["F₂", "= (Δω−Δωₙ)/h − (ωs/2H)·(Pm−Pe−D·Δω/ωs) = 0"],
+                ["F₃", "= Pe − (E′V/Xs)·sin(δ) = 0"],
+              ].map(([lbl, eq]) => (
+                <div key={lbl} style={{ display:"flex", gap:10, padding:"5px 0",
+                  borderBottom:`1px solid ${K.border}` }}>
+                  <span style={{ color:K.purple, fontWeight:700, fontFamily:"monospace",
+                    fontSize:12, width:22 }}>{lbl}</span>
+                  <span style={{ color:K.teal, fontFamily:"monospace", fontSize:10.5 }}>{eq}</span>
+                </div>
+              ))}
+              <div style={{ marginTop:10, color:K.muted, fontSize:9.5, lineHeight:1.7 }}>
+                Jacobian J = ∂F/∂x at current δ₀  (h = {h_d} s shown):
+              </div>
+              <div style={{ background:K.bg, borderRadius:5, padding:"8px 10px",
+                fontFamily:"monospace", fontSize:10, color:K.text, marginTop:4, lineHeight:1.9 }}>
+                J = [ {f3(j11)},  {f3(j12)},  {f3(j13)} ]<br/>
+                    [ {f3(j21)},  {f3(j22)},   {f3(j23)} ]<br/>
+                    [ {f3(j31)},  {f3(j32)},   {f3(j33)} ]
+              </div>
+            </div>
+
+            <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8,
+              padding:"14px 16px" }}>
+              <div style={{ color:K.green, fontSize:10, letterSpacing:"0.14em",
+                textTransform:"uppercase", marginBottom:10, fontWeight:700 }}>
+                A-stability vs RK4 step-size limit
+              </div>
+              {[
+                { lbl:"λ_fast (current)", val: isFinite(fastLam) ? `${f2(fastLam)} rad/s` : "—", col:K.red    },
+                { lbl:"λ_slow (current)", val: isFinite(slowLam) ? `${f2(slowLam)} rad/s` : "—", col:K.blue   },
+                { lbl:"Stiffness ratio",  val: isFinite(stiffRatio) ? f1(stiffRatio) : "—",       col:K.amber  },
+                { lbl:"h_max RK4",        val: `${f3(h_max_rk4)} s  (= 2.785/|λ_fast|)`,         col:K.orange },
+                { lbl:"BDF1 h limit",     val: "none  (A-stable for all h > 0)",                  col:K.green  },
+              ].map(({ lbl, val, col }) => (
+                <div key={lbl} style={{ display:"flex", justifyContent:"space-between",
+                  padding:"4px 0", borderBottom:`1px solid ${K.border}`, fontSize:10.5 }}>
+                  <span style={{ color:K.muted }}>{lbl}</span>
+                  <span style={{ color: col, fontFamily:"monospace" }}>{val}</span>
+                </div>
+              ))}
+              <div style={{ marginTop:8, fontSize:9.5, color:K.muted, lineHeight:1.7 }}>
+                BDF1 = implicit Euler (1st order, A-stable). Use for teaching only;
+                production solvers use scipy <span style={{ color:K.teal }}>'Radau'</span> or{" "}
+                <span style={{ color:K.teal }}>'BDF'</span> (variable-order).
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ROOT COMPONENT
+// ═══════════════════════════════════════════════════════════════════
+export default function PowerSystems() {
+  const [params, setParams] = useState(DEFAULTS);
+  const [activeTab, setTab] = useState("power-angle");
+  const [chapter, setChapter] = useState('ch1');
+  const [visited, setVisited] = useState(() => new Set(['ch1']));
+
+  // Navigate to a chapter (marks it visited)
+  const goTo = (id) => {
+    const ch = CHAPTERS.find(c => c.id === id);
+    if (!ch) return;
+    const unlocked = ch.prereq.every(p => visited.has(p));
+    if (!unlocked) return;
+    setVisited(v => { const nv = new Set(v); nv.add(id); return nv; });
+    setChapter(id);
+  };
+
+  // Is a given chapter accessible?
+  const isUnlocked = (id) => {
+    const ch = CHAPTERS.find(c => c.id === id);
+    return ch ? ch.prereq.every(p => visited.has(p)) : false;
+  };
+
+  // Prev / Next in the ordered chapter list
+  const chIdx   = CHAPTERS.findIndex(c => c.id === chapter);
+  const prevCh  = chIdx > 0 ? CHAPTERS[chIdx - 1] : null;
+  const nextCh  = chIdx < CHAPTERS.length - 1 ? CHAPTERS[chIdx + 1] : null;
+
+  const setP = (k, v) => setParams(p => {
+    const next = { ...p, [k]: +v };
+    const newPmax = next.E_prime * next.V / next.Xs;
+    if (next.Pm >= newPmax) next.Pm = Math.round(newPmax * 0.9 * 20) / 20;
+    return next;
+  });
+
+  const sys = useMemo(() => computeSmib(params), [params]);
+  const Pmax = params.E_prime * params.V / params.Xs;
+
+  const headerBadges = sys ? [
+    { l:`ωn = ${f3(sys.omega_n)} rad/s`, c: K.blue  },
+    { l:`ζ  = ${f3(sys.zeta)}`,           c: sys.zeta >= 0.05 ? K.green : K.amber },
+    { l:`δ₀ = ${f1(sys.delta0 * 180 / Math.PI)}°`, c: K.orange },
+    { l:`fn = ${f3(sys.freq_Hz)} Hz`,      c: K.teal  },
+  ] : [
+    { l: "NO EQUILIBRIUM", c: K.red },
+  ];
+
+  return (
+    <div style={{
+      background: K.bg, height: "100vh", display: "flex",
+      flexDirection: "column", color: K.text, overflow: "hidden",
+      fontFamily: "'IBM Plex Mono','Fira Code',Consolas,monospace",
+    }}>
+
+      {/* CHAPTER NAV */}
+      <div style={{
+        background: K.bg, borderBottom: `1px solid ${K.border}`,
+        padding: "5px 20px", display: "flex", gap: 6, flexShrink: 0,
+        alignItems: "center", flexWrap: "wrap",
+      }}>
+        {CHAPTERS.map(({ id, label }) => {
+          const active  = chapter === id;
+          const unlocked = isUnlocked(id);
+          const done    = visited.has(id) && !active;
+          return (
+            <button key={id} onClick={() => goTo(id)} style={{
+              background: active ? K.surf : 'transparent',
+              border: `1px solid ${active ? K.orange : unlocked ? K.border : K.dim}`,
+              color: active ? K.orange : unlocked ? (done ? K.green : K.muted) : K.muted,
+              borderRadius: 4, padding: "3px 10px", fontSize: 11,
+              cursor: unlocked ? "pointer" : "not-allowed",
+              fontFamily: "inherit", opacity: unlocked ? 1 : 0.4,
+              position: "relative",
+            }}>
+              {done && <span style={{ color: K.green, marginRight: 3, fontSize: 10 }}>✓</span>}
+              {!unlocked && <span style={{ color: K.muted, marginRight: 3, fontSize: 10 }}>⊘</span>}
+              {label}
+            </button>
+          );
+        })}
+        {/* Progress pill */}
+        <span style={{
+          marginLeft: "auto", fontSize: 10, color: K.muted,
+          border: `1px solid ${K.border}`, borderRadius: 10,
+          padding: "2px 10px", whiteSpace: "nowrap",
+        }}>
+          {visited.size}/{CHAPTERS.length} chapters visited
+        </span>
+      </div>
+
+      {chapter === 'ch1' && (<>
+      {/* HEADER */}
+      <div style={{
+        background: K.surf, borderBottom: `1px solid ${K.border}`,
+        padding: "10px 20px", display: "flex", alignItems: "center",
+        gap: 12, flexWrap: "wrap", flexShrink: 0,
+      }}>
+        <div>
+          <div style={{ fontSize: 9, letterSpacing: "0.2em",
+            textTransform: "uppercase", color: K.orange, marginBottom: 2 }}>
+            Power Systems · Chapter 1
+          </div>
+          <div style={{ fontSize: "1.05rem", color: K.white, fontWeight: 700,
+            fontFamily: "Georgia,'Times New Roman',serif" }}>
+            SMIB Classical Model — 2nd Order
+          </div>
+        </div>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {headerBadges.map(({ l, c }, i) => (
+            <span key={i} style={{
+              background: K.card, border: `1px solid ${c}33`, color: c,
+              padding: "3px 9px", borderRadius: 4, fontSize: 10.5, whiteSpace: "nowrap",
+            }}>{l}</span>
+          ))}
+        </div>
+      </div>
+
+      {/* SLIDERS */}
+      <div style={{
+        background: K.surf, borderBottom: `1px solid ${K.border}`,
+        padding: "8px 20px", display: "grid",
+        gridTemplateColumns: `repeat(${PARAMS.length},1fr)`, gap: 8, flexShrink: 0,
+      }}>
+        {PARAMS.map(({ k, label, desc, min, max, step, col }) => {
+          const effMax = k === "Pm"
+            ? Math.min(max, Math.round(Pmax * 0.95 * 20) / 20)
+            : max;
+          return (
+            <div key={k} style={{
+              background: K.card, border: `1px solid ${K.border}`,
+              borderRadius: 6, padding: "7px 10px",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                <span style={{ color: col, fontWeight: 700, fontSize: 15 }}>{label}</span>
+                <span style={{ color: K.white, fontSize: 13 }}>{params[k].toFixed(2)}</span>
+              </div>
+              <div style={{ fontSize: 8, color: K.muted, marginBottom: 4,
+                letterSpacing: "0.12em", textTransform: "uppercase" }}>{desc}</div>
+              <input type="range" min={min} max={effMax} step={step} value={params[k]}
+                onChange={e => setP(k, e.target.value)}
+                style={{ width: "100%", accentColor: col, cursor: "pointer" }} />
+              <div style={{ display: "flex", justifyContent: "space-between",
+                fontSize: 8, color: K.muted, marginTop: 1 }}>
+                <span>{min}</span><span>{effMax}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* TAB BAR */}
+      <div style={{
+        background: K.surf, borderBottom: `1px solid ${K.border}`,
+        display: "flex", flexShrink: 0, paddingLeft: 4,
+      }}>
+        {TABS.map(({ id, label, glyph }) => {
+          const active = activeTab === id;
+          return (
+            <button key={id} onClick={() => setTab(id)} style={{
+              position: "relative", padding: "10px 24px",
+              background: active ? K.bg : "transparent",
+              border: "none", borderRight: `1px solid ${K.border}`,
+              color: active ? K.white : K.muted,
+              cursor: "pointer", fontFamily: "inherit", fontSize: 12,
+              display: "flex", alignItems: "center", gap: 8,
+              transition: "color 0.15s",
+            }}>
+              <span style={{ fontSize: 14, opacity: active ? 1 : 0.45 }}>{glyph}</span>
+              {label}
+              {active && (
+                <span style={{
+                  position: "absolute", bottom: 0, left: 0, right: 0,
+                  height: 2, background: K.orange, borderRadius: "1px 1px 0 0",
+                }} />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* CONTENT */}
+      <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        {activeTab === "phase-portrait" && <PhasePortraitPlot sys={sys} params={params} />}
+        {activeTab === "power-angle"    && <PowerAnglePlot    sys={sys} params={params} />}
+        {activeTab === "pole-map"       && <PoleMapPlot       sys={sys} params={params} />}
+        {activeTab === "time-domain"    && <TimeDomainPlot    sys={sys} params={params} />}
+        {activeTab === "bifurcation"    && <BifurcationPlot   sys={sys} params={params} />}
+        {activeTab === "system"         && <SystemPanel        sys={sys} params={params} />}
+        {activeTab === "theory"         && <TheoryPanel        sys={sys} params={params} />}
+      </div>
+      </>)}
+      {chapter === 'ch2' && <Ch2 />}
+      {chapter === 'ch3' && <Ch3 />}
+      {chapter === 'ch4' && <Ch4 />}
+      {chapter === 'ch5' && <Ch5 />}
+      {chapter === 'ch6' && <Ch6 />}
+      {chapter === 'ch7' && <Ch7 />}
+      {chapter === 'ch8' && <Ch8 />}
+
+      {/* BOTTOM NAV — Prev / Next */}
+      <div style={{
+        background: K.surf, borderTop: `1px solid ${K.border}`,
+        padding: "6px 20px", display: "flex", alignItems: "center",
+        justifyContent: "space-between", flexShrink: 0, gap: 12,
+      }}>
+        {/* Prev button */}
+        {prevCh ? (
+          <button onClick={() => goTo(prevCh.id)} style={{
+            background: 'transparent',
+            border: `1px solid ${K.border}`,
+            color: K.muted, borderRadius: 4, padding: "4px 16px",
+            fontSize: 12, cursor: "pointer", fontFamily: "inherit",
+          }}>
+            ← {prevCh.short}
+          </button>
+        ) : <span />}
+
+        {/* Center: chapter position indicator */}
+        <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+          {CHAPTERS.map(({ id }) => (
+            <div key={id} style={{
+              width: id === chapter ? 18 : 7,
+              height: 7,
+              borderRadius: 4,
+              background: id === chapter
+                ? K.orange
+                : visited.has(id)
+                  ? K.green
+                  : isUnlocked(id)
+                    ? K.border
+                    : K.dim,
+              transition: "width 0.2s",
+              cursor: isUnlocked(id) ? "pointer" : "default",
+            }} onClick={() => isUnlocked(id) && goTo(id)} />
+          ))}
+        </div>
+
+        {/* Next button */}
+        {nextCh ? (
+          <button
+            onClick={() => isUnlocked(nextCh.id) && goTo(nextCh.id)}
+            disabled={!isUnlocked(nextCh.id)}
+            title={!isUnlocked(nextCh.id)
+              ? `Complete prerequisites first: ${nextCh.prereq.join(', ')}`
+              : `Go to ${nextCh.label}`}
+            style={{
+              background: isUnlocked(nextCh.id) ? K.orange : 'transparent',
+              border: `1px solid ${isUnlocked(nextCh.id) ? K.orange : K.dim}`,
+              color: isUnlocked(nextCh.id) ? K.bg : K.muted,
+              borderRadius: 4, padding: "4px 16px",
+              fontSize: 12,
+              cursor: isUnlocked(nextCh.id) ? "pointer" : "not-allowed",
+              fontFamily: "inherit", opacity: isUnlocked(nextCh.id) ? 1 : 0.45,
+            }}>
+            {nextCh.short} →
+          </button>
+        ) : (
+          <span style={{ fontSize: 11, color: K.green }}>
+            ✓ All chapters complete
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -10,6 +10,9 @@ vi.mock('../pages/LinearSystem.jsx', () => ({
 vi.mock('../pages/NonlinearSystem.jsx', () => ({
   default: () => <div data-testid="nonlinear-system-page">Nonlinear System Page</div>,
 }))
+vi.mock('../pages/PowerSystems.jsx', () => ({
+  default: () => <div data-testid="power-systems-page">Power Systems Page</div>,
+}))
 
 describe('App', () => {
   it('renders the home page by default', () => {
@@ -129,7 +132,7 @@ describe('NavBar', () => {
     expect(linearTab).toBeInTheDocument()
   })
 
-  it('renders all three page tabs in the navbar', async () => {
+  it('renders all four page tabs in the navbar', async () => {
     const user = userEvent.setup()
     render(<App />)
 
@@ -138,5 +141,37 @@ describe('NavBar', () => {
     expect(screen.getByRole('button', { name: '§ Static Reference' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Σ Linear DAE' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '◐ Nonlinear DAE' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'φ Power Systems' })).toBeInTheDocument()
+  })
+})
+
+describe('PowerSystems navigation', () => {
+  it('navigates to Power Systems page when its card is clicked', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByText('Power Systems Tutorial'))
+
+    expect(screen.getByTestId('power-systems-page')).toBeInTheDocument()
+  })
+
+  it('shows navbar after navigating to Power Systems page', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByText('Power Systems Tutorial'))
+
+    expect(screen.getByText('← Home')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'φ Power Systems' })).toBeInTheDocument()
+  })
+
+  it('can switch to Power Systems from another page via navbar', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByText('Interactive Linear Analysis'))
+    await user.click(screen.getByRole('button', { name: 'φ Power Systems' }))
+
+    expect(screen.getByTestId('power-systems-page')).toBeInTheDocument()
   })
 })

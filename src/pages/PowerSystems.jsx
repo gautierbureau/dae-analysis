@@ -39,6 +39,7 @@ const TABS = [
   { id:"time-domain",    label:"Time Domain",        glyph:"∿"  },
   { id:"bifurcation",    label:"Bifurcation",        glyph:"⊕"  },
   { id:"system",         label:"System",             glyph:"Σ"  },
+  { id:"control",        label:"Control",            glyph:"⚙"  },
   { id:"theory",         label:"Theory",             glyph:"§"  },
 ];
 
@@ -225,6 +226,33 @@ function rk4DemoH(params, delta0, h, clearTime, tEnd) {
       pts.push({ t, delta: NaN, domega: NaN }); // divergence sentinel
       break;
     }
+  }
+  return pts;
+}
+
+// RK4 fault simulation with state-feedback control (Appendix B — pole placement)
+// u = -(k1*(δ−δ0) + k2*Δω), applied as ΔPm after fault clears
+function simulateFaultControlled(params, sys, k1, k2, clearTime, tEnd, dt) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let x = [sys.delta0, 0];
+  let t = 0, step = 0;
+  const ode = (t, x) => {
+    const [delta, domega] = x;
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(delta);
+    const u = t >= clearTime ? -(k1 * (delta - sys.delta0) + k2 * domega) : 0;
+    return [
+      domega,
+      (omega_s / (2 * H)) * (Pm + u - Pe - D * domega / omega_s),
+    ];
+  };
+  while (t <= tEnd + dt / 2) {
+    if (step % 2 === 0) pts.push({ t, delta: x[0], domega: x[1] });
+    x = rk4Step(ode, t, x, dt);
+    t += dt; step++;
+    if (!isFinite(x[0]) || Math.abs(x[0]) > 12 || Math.abs(x[1]) > 150) break;
   }
   return pts;
 }
@@ -1372,6 +1400,209 @@ function TheoryPanel({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  CONTROL PANEL  (Appendix B.1 — Pole Placement via Ackermann)
+// ═══════════════════════════════════════════════════════════════════
+function ControlPanel1({ sys, params }) {
+  const [zetaD, setZetaD] = useState(0.5);
+  const [wnD,   setWnD]   = useState(3.0);
+
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+
+  const { H, D, Xs, E_prime, V, Pm: Pm0, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const M = 2 * H / omega_s;
+
+  // Closed-form Ackermann gains for 2×2 SMIB, B = [0, 1/M]ᵀ
+  // k1: angle-feedback gain (adds synchronising torque)
+  // k2: speed-feedback gain (adds damping torque — this is what a PSS does)
+  const k1 = M * wnD * wnD - sys.Ks;
+  const k2 = 2 * M * zetaD * wnD - D;
+
+  const sigmaD = zetaD * wnD;
+  const wdD    = wnD * Math.sqrt(Math.max(0, 1 - zetaD * zetaD));
+
+  // Open-loop and closed-loop time-domain responses
+  const olPts   = useMemo(() => simulateFault(params, sys.delta0, 0.1, 6.0, 0.01),
+    [params, sys]);
+  const ctrlPts = useMemo(() => simulateFaultControlled(params, sys, k1, k2, 0.1, 6.0, 0.01),
+    [params, sys, zetaD, wnD]);
+
+  // SVG geometry
+  const W = 720, SH = 340, ml = 56, mr = 24, mt = 14, mb = 28;
+  const pw = W - ml - mr;
+  const mid = mt + (SH - mt - mb) / 2 - 6;
+  const sep = 10;
+  const tEnd = olPts.length ? olPts[olPts.length - 1].t : 6;
+
+  const allD = [...olPts, ...ctrlPts].map(p => p.delta * 180 / Math.PI).filter(isFinite);
+  const allW = [...olPts, ...ctrlPts].map(p => p.domega).filter(isFinite);
+  const dMin = Math.min(...allD), dMax = Math.max(...allD);
+  const wMin = Math.min(...allW), wMax = Math.max(...allW);
+  const dPad = (dMax - dMin) * 0.15 + 3;
+  const wPad = (wMax - wMin) * 0.15 + 0.05;
+
+  const Xt   = t => lin(t, 0, tEnd, ml, W - mr);
+  const Ydel = v => lin(v, dMin-dPad, dMax+dPad, mid-2, mt);
+  const Ydom = v => lin(v, wMin-wPad, wMax+wPad, SH-mb, mid+sep);
+
+  const olDPath = svgPath(olPts,   p => Xt(p.t), p => Ydel(p.delta*180/Math.PI), [mt, mid]);
+  const clDPath = svgPath(ctrlPts, p => Xt(p.t), p => Ydel(p.delta*180/Math.PI), [mt, mid]);
+  const olWPath = svgPath(olPts,   p => Xt(p.t), p => Ydom(p.domega), [mid+sep, SH-mb]);
+  const clWPath = svgPath(ctrlPts, p => Xt(p.t), p => Ydom(p.domega), [mid+sep, SH-mb]);
+
+  const tStep = niceStep(tEnd / 5);
+
+  return (
+    <div style={{ width:"100%", height:"100%", overflowY:"auto",
+      padding:"24px 32px", display:"flex", flexDirection:"column", gap:20 }}>
+
+      {/* ── Header row ── */}
+      <div>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:4 }}>
+          State-Feedback Pole Placement{" "}
+          <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>(Appendix B.1)</span>
+        </div>
+        <div style={{ color:K.muted, fontSize:10, lineHeight:1.6 }}>
+          u = −K·[δ−δ₀, Δω]ᵀ applied as ΔPm.
+          k₁ adds synchronising torque; k₂ adds damping torque (PSS principle).
+          {" "}{D < 0.4 ? "" : <span style={{ color:K.amber }}>
+            Tip: lower D below 0.4 for underdamped oscillation to see maximum benefit.
+          </span>}
+        </div>
+      </div>
+
+      {/* ── Sliders + info cards ── */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
+
+        {/* Desired ζ slider */}
+        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+            <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_d (desired ζ)</span>
+            <span style={{ color:K.white, fontFamily:"monospace", fontSize:13 }}>{zetaD.toFixed(2)}</span>
+          </div>
+          <input type="range" min={0.1} max={0.95} step={0.05} value={zetaD}
+            onChange={e => setZetaD(+e.target.value)}
+            style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
+          <div style={{ display:"flex", justifyContent:"space-between", fontSize:9, color:K.muted, marginTop:2 }}>
+            <span>0.1</span><span>0.95</span>
+          </div>
+        </div>
+
+        {/* Desired ωn slider */}
+        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+            <span style={{ color:K.teal, fontWeight:700, fontSize:13 }}>ωn_d [rad/s]</span>
+            <span style={{ color:K.white, fontFamily:"monospace", fontSize:13 }}>{wnD.toFixed(1)}</span>
+          </div>
+          <input type="range" min={0.5} max={12} step={0.5} value={wnD}
+            onChange={e => setWnD(+e.target.value)}
+            style={{ width:"100%", accentColor:K.teal, cursor:"pointer" }} />
+          <div style={{ display:"flex", justifyContent:"space-between", fontSize:9, color:K.muted, marginTop:2 }}>
+            <span>0.5</span><span>ωn_d (current OL: {f2(sys.omega_n)})</span><span>12</span>
+          </div>
+        </div>
+
+        {/* Gain vector + closed-loop poles */}
+        <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+          <div style={{ color:K.amber, fontSize:10, letterSpacing:"0.12em",
+            textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>
+            Results
+          </div>
+          {[
+            { l:"k₁ (angle)",  v:f3(k1),  c: k1 >= 0 ? K.green : K.orange,
+              note: k1 >= 0 ? "adds sync. torque" : "reduces sync. torque" },
+            { l:"k₂ (speed)",  v:f3(k2),  c: k2 >= 0 ? K.green : K.orange,
+              note: k2 >= 0 ? "adds damping (PSS)" : "reduces damping" },
+            { l:"CL Re(λ)",    v:`${f3(-sigmaD)} rad/s`, c:K.blue   },
+            { l:"CL Im(λ)",    v:`±${f3(wdD)} rad/s`,    c:K.purple },
+            { l:"OL Re(λ₁)",   v:`${f3(sys.lambda_re)} rad/s`, c:K.muted },
+          ].map(({ l, v, c, note }) => (
+            <div key={l} style={{ display:"flex", justifyContent:"space-between",
+              padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
+              <span style={{ color:K.muted }}>{l}{note ? <span style={{ fontSize:8, marginLeft:4 }}>({note})</span> : null}</span>
+              <span style={{ color:c, fontFamily:"monospace" }}>{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Closed-loop A matrix ── */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:8, padding:"12px 16px", display:"flex", gap:40, alignItems:"center" }}>
+        <div>
+          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
+            textTransform:"uppercase", marginBottom:6 }}>Closed-loop A = A − B·K</div>
+          <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+            A_cl = [ 0,{" "}{f3(1)} ]<br/>
+            {" "}{"      "}[ {f3(-wnD*wnD)},  {f3(-2*sigmaD)} ]
+          </div>
+        </div>
+        <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:32 }}>
+          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
+            textTransform:"uppercase", marginBottom:6 }}>Ackermann gains</div>
+          <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+            k₁ = M·ωn_d² − Ks = {f3(k1)}<br/>
+            k₂ = 2M·ζ_d·ωn_d − D = {f3(k2)}
+          </div>
+        </div>
+        <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:32 }}>
+          <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em",
+            textTransform:"uppercase", marginBottom:6 }}>Controllability (B = [0, 1/M]ᵀ)</div>
+          <div style={{ fontFamily:"monospace", fontSize:10, color:K.text, lineHeight:2 }}>
+            Mc = [B | AB]   det = {f3(-(1/M)*(1/M))}<br/>
+            Rank = 2  ✓ (always fully controllable)
+          </div>
+        </div>
+      </div>
+
+      {/* ── Time-domain comparison ── */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:8, overflow:"hidden" }}>
+        <div style={{ padding:"8px 14px", borderBottom:`1px solid ${K.border}`,
+          display:"flex", gap:20, alignItems:"center", fontSize:9.5 }}>
+          <span style={{ color:K.blue }}>— open-loop (no control)</span>
+          <span style={{ color:K.green }}>— closed-loop (pole placement)</span>
+          <span style={{ color:K.muted }}>fault: Pe→0 at t=0, cleared at t_c=0.1 s</span>
+        </div>
+        <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:"100%", display:"block" }}>
+          <rect x={ml} y={mt}      width={pw} height={mid-mt-2}        fill={K.grid} />
+          <rect x={ml} y={mid+sep} width={pw} height={SH-mb-mid-sep}   fill={K.grid} />
+          {Array.from({ length: Math.floor(tEnd / tStep) + 1 }, (_, i) => i * tStep)
+            .filter(t => t <= tEnd + 0.01).map(t => (
+            <g key={t}>
+              <line x1={Xt(t)} x2={Xt(t)} y1={mt} y2={SH-mb} stroke={K.border} strokeWidth={0.6} />
+              <text x={Xt(t)} y={SH-mb+12} textAnchor="middle" fontSize={8.5} fill={K.muted}>{t.toFixed(1)}s</text>
+            </g>
+          ))}
+          <line x1={Xt(0.1)} x2={Xt(0.1)} y1={mt} y2={SH-mb}
+            stroke={K.red} strokeWidth={1.2} strokeDasharray="4,3" opacity={0.7} />
+          {/* δ₀ reference */}
+          <line x1={ml} x2={W-mr} y1={Ydel(sys.delta0*180/Math.PI)} y2={Ydel(sys.delta0*180/Math.PI)}
+            stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+          <line x1={ml} x2={W-mr} y1={Ydom(0)} y2={Ydom(0)}
+            stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+          {/* Open-loop paths */}
+          {olDPath && <path d={olDPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
+          {olWPath && <path d={olWPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
+          {/* Closed-loop paths */}
+          {clDPath && <path d={clDPath} fill="none" stroke={K.green} strokeWidth={2.2} />}
+          {clWPath && <path d={clWPath} fill="none" stroke={K.green} strokeWidth={2.2} />}
+          <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [deg]</text>
+          <text x={ml+8} y={mid+sep+14} fontSize={9} fill={K.blue}>Δω [rad/s]</text>
+          <text x={W/2}  y={SH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
+        </svg>
+      </div>
+
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  ROOT COMPONENT
 // ═══════════════════════════════════════════════════════════════════
 export default function PowerSystems() {
@@ -1561,6 +1792,7 @@ export default function PowerSystems() {
         {activeTab === "time-domain"    && <TimeDomainPlot    sys={sys} params={params} />}
         {activeTab === "bifurcation"    && <BifurcationPlot   sys={sys} params={params} />}
         {activeTab === "system"         && <SystemPanel        sys={sys} params={params} />}
+        {activeTab === "control"        && <ControlPanel1      sys={sys} params={params} />}
         {activeTab === "theory"         && <TheoryPanel        sys={sys} params={params} />}
       </div>
       </>)}

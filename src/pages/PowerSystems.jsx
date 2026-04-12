@@ -257,8 +257,8 @@ function simulateFaultControlled(params, sys, k1, k2, clearTime, tEnd, dt) {
   return pts;
 }
 
-// Observer-based output-feedback simulation (Appendix B.3)
-// Plant driven by u = -K*x̂; observer tracks true y=δ
+// Observer-based output-feedback simulation (Appendix B.3/B.4)
+// Plant driven by u = -K*x̂; observer tracks true y=Δω (C=[0,1])
 // Returns pts: { t, delta, domega, dHat, oHat }
 function simulateFaultObserver(params, sys, k1, k2, l1, l2, clearTime, tEnd, dt) {
   const { H, D, Xs, E_prime, V, Pm, f0 } = params;
@@ -277,9 +277,9 @@ function simulateFaultObserver(params, sys, k1, k2, l1, l2, clearTime, tEnd, dt)
     // Plant derivatives
     const ddel = dom;
     const ddom = (omega_s / (2 * H)) * (Pm + u - Pe - D * dom / omega_s);
-    // Observer derivatives (innovation = y - C*x̂ = del - dh, since C=[1,0])
+    // Observer derivatives (innovation = y - C*x̂ = dom - oh, since C=[0,1])
     const Ks = sys.Ks;
-    const innov = del - dh;
+    const innov = dom - oh;
     const ddh  = oh + l1 * innov;
     const doh  = -(Ks / M) * dh - (D / M) * oh + (omega_s / (2 * H)) * (Pm + u) + l2 * innov;
     // Forward Euler for combined system
@@ -1447,13 +1447,34 @@ function solveCare2x2(Ks, D, M, q1, q2, r) {
   return { p11, p12, p22, k1: p12 / (r * M), k2: p22 / (r * M) };
 }
 
-// Luenberger observer gains for 2×2 SMIB, output y = δ (C = [1,0])
-// A−LC: char poly → l1 = 2ζo·ωno − D/M, l2 = ωno² − Ks/M − l1·D/M
+// Luenberger observer gains for 2×2 SMIB, output y = Δω (C = [0,1])
+// A−LC char poly: λ²+(D/M+l2)λ+Ks/M·(1−l1) = desired λ²+2ζo·ωno·λ+ωno²
 // Returns { l1, l2 } always (closed-form, no iteration)
 function obsGains2x2(Ks, D, M, zetaO, wnO) {
-  const l1 = 2 * zetaO * wnO - D / M;
-  const l2 = wnO * wnO - Ks / M - l1 * D / M;
+  const l1 = 1 - wnO * wnO * M / Ks;
+  const l2 = 2 * zetaO * wnO - D / M;
   return { l1, l2 };
+}
+
+// Kalman filter CARE for 2×2 SMIB, y = Δω (C = [0,1]) — Appendix B.4
+// Filter CARE: AS + SAᵀ − S·Cᵀ·Rn⁻¹·C·S + Qn = 0  →  L = S·Cᵀ/Rn
+// Analytical closed-form (3 CARE entries give sequential solution):
+//   (1,1): s12 = Rn·(1 − √(1+qd/Rn))   [negative for qd>0]
+//   (2,2): s22 = Rn·(−D/M + √((D/M)²+(qw−2·Ks/M·s12)/Rn))
+//   (1,2): s11 = (s22·(1−s12/Rn) − D/M·s12) / (Ks/M)
+// Returns { s11,s12,s22, l1:s12/Rn, l2:s22/Rn } or null
+function solveKalmanCare2x2(Ks, D, M, qd, qw, Rn) {
+  const a = Ks / M, d = D / M;
+  const disc12 = 1 + qd / Rn;
+  if (disc12 < 0) return null;
+  const s12 = Rn * (1 - Math.sqrt(disc12));          // ≤ 0
+  const disc22 = d * d + (qw - 2 * a * s12) / Rn;
+  if (disc22 < 0) return null;
+  const s22 = Rn * (-d + Math.sqrt(disc22));
+  if (s22 <= 0) return null;
+  const s11 = (s22 * (1 - s12 / Rn) - d * s12) / a;
+  if (s11 <= 0 || !isFinite(s11)) return null;
+  return { s11, s12, s22, l1: s12 / Rn, l2: s22 / Rn };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1470,6 +1491,10 @@ function ControlPanel1({ sys, params }) {
   // Luenberger observer natural freq & damping (default: 3× PP ωn_d)
   const [zetaO, setZetaO] = useState(0.7);
   const [wnO,   setWnO]   = useState(9.0);
+  // Kalman noise covariances (Bryson-like: Qn=diag(qd,qw), Rn scalar)
+  const [kfQd,  setKfQd]  = useState(0.01);  // process noise on δ
+  const [kfQw,  setKfQw]  = useState(1.0);   // process noise on Δω (load disturbance)
+  const [kfRn,  setKfRn]  = useState(0.01);  // measurement noise on Δω
 
   if (!sys) return (
     <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
@@ -1512,6 +1537,11 @@ function ControlPanel1({ sys, params }) {
   const obsSigma = zetaO * wnO;
   const obsWd    = wnO * Math.sqrt(Math.max(0, 1 - zetaO * zetaO));
 
+  // Kalman filter CARE (analytical, C=[0,1])
+  const kal = useMemo(
+    () => solveKalmanCare2x2(sys.Ks, D, M, kfQd, kfQw, kfRn),
+    [sys.Ks, D, M, kfQd, kfQw, kfRn]);
+
   // Active gains (depends on mode)
   const k1Act = mode === "pp" ? k1 : (lqr ? lqr.k1 : 0);
   const k2Act = mode === "pp" ? k2 : (lqr ? lqr.k2 : 0);
@@ -1527,7 +1557,17 @@ function ControlPanel1({ sys, params }) {
   const luePts  = useMemo(
     () => simulateFaultObserver(params, sys, k1, k2, obs.l1, obs.l2, 0.1, 6.0, 0.002),
     [params, sys, zetaD, wnD, obs]);
-  const ctrlPts = mode === "pp" ? ppPts : mode === "lqr" ? lqrPts : luePts;
+  const kalPts  = useMemo(
+    () => kal ? simulateFaultObserver(params, sys, k1, k2, kal.l1, kal.l2, 0.1, 6.0, 0.002) : [],
+    [params, sys, zetaD, wnD, kal]);
+  const lqgPts  = useMemo(
+    () => (lqr && kal) ? simulateFaultObserver(params, sys, lqr.k1, lqr.k2, kal.l1, kal.l2, 0.1, 6.0, 0.002) : [],
+    [params, sys, lqr, kal]);
+  const ctrlPts = mode === "pp" ? ppPts
+    : mode === "lqr" ? lqrPts
+    : mode === "lue" ? luePts
+    : mode === "kal" ? kalPts
+    : lqgPts;
 
   // SVG geometry
   const W = 720, SH = 340, ml = 56, mr = 24, mt = 14, mb = 28;
@@ -1560,7 +1600,7 @@ function ControlPanel1({ sys, params }) {
 
       {/* ── Mode switcher ── */}
       <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
-        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"],["lue","⊡ Observer","B.3"]].map(([id,lbl,sub]) => (
+        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"],["lue","⊡ Observer","B.3"],["kal","∿ Kalman","B.4"],["lqg","⊛ LQG","B.5"]].map(([id,lbl,sub]) => (
           <button key={id} onClick={() => setMode(id)} style={{
             background: mode===id ? K.card : "transparent",
             border: `1px solid ${mode===id ? K.orange : K.border}`,
@@ -1572,9 +1612,11 @@ function ControlPanel1({ sys, params }) {
           </button>
         ))}
         <span style={{ color:K.muted, fontSize:9, marginLeft:6 }}>
-          {mode==="pp"
-            ? "Exact eigenvalue placement via Ackermann's formula"
-            : "Optimal Q/R trade-off via analytical CARE solution"}
+          {mode==="pp"  ? "Exact eigenvalue placement via Ackermann's formula"
+          : mode==="lqr" ? "Optimal Q/R trade-off via analytical CARE"
+          : mode==="lue" ? "Deterministic observer — poles placed 3–5× faster than plant"
+          : mode==="kal" ? "Optimal observer — noise covariances Qn/Rn drive gains"
+          :                "LQR + Kalman: separation principle (B.2 + B.4 combined)"}
         </span>
         {D >= 0.4 && mode !== "lqr" && (
           <span style={{ color:K.amber, fontSize:9, marginLeft:"auto" }}>
@@ -1677,6 +1719,35 @@ function ControlPanel1({ sys, params }) {
               </div>
             ))}
           </div>
+        </>) : mode === "kal" ? (<>
+          {[
+            { lbl:"Qd", val:kfQd, set:setKfQd, min:0.001, max:1,   step:0.01, col:K.blue,
+              note:"process noise on δ — load angle disturbance σ²" },
+            { lbl:"Qω", val:kfQw, set:setKfQw, min:0.01,  max:10,  step:0.1,  col:K.teal,
+              note:"process noise on Δω — load/renewable intermittency σ²" },
+            { lbl:"Rn", val:kfRn, set:setKfRn, min:0.001, max:0.5, step:0.005, col:K.purple,
+              note:"Δω measurement noise — PMU frequency resolution σ²" },
+          ].map(({ lbl, val, set, min, max, step, col, note }) => (
+            <div key={lbl} style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                <span style={{ color:col, fontWeight:700, fontSize:13 }}>{lbl}</span>
+                <span style={{ color:K.white, fontFamily:"monospace" }}>{val.toFixed(3)}</span>
+              </div>
+              <input type="range" min={min} max={max} step={step} value={val}
+                onChange={e => set(+e.target.value)}
+                style={{ width:"100%", accentColor:col, cursor:"pointer" }} />
+              <div style={{ fontSize:8.5, color:K.muted, marginTop:3 }}>{note}</div>
+            </div>
+          ))}
+        </>) : mode === "lqg" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px", gridColumn:"span 3" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>LQG = LQR (B.2) + Kalman Filter (B.4) — Separation Principle</div>
+            <div style={{ display:"flex", gap:24, flexWrap:"wrap", fontSize:10.5, fontFamily:"monospace", color:K.text, lineHeight:2 }}>
+              <div><span style={{ color:K.teal }}>Controller K:</span> k₁={lqr?f3(lqr.k1):"—"}, k₂={lqr?f3(lqr.k2):"—"}</div>
+              <div><span style={{ color:K.purple }}>Observer L:</span> l₁={kal?f3(kal.l1):"—"}, l₂={kal?f3(kal.l2):"—"}</div>
+              <div style={{ color:K.muted, fontSize:9 }}>Uses current LQR Q/R and Kalman Qn/Rn settings — adjust in those tabs.</div>
+            </div>
+          </div>
         </>) : null}
       </div>
 
@@ -1730,17 +1801,17 @@ function ControlPanel1({ sys, params }) {
         <div style={{ background:K.card, border:`1px solid ${K.border}`,
           borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
           <div>
-            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A − L·C (observer, C=[1,0])</div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A − L·C (observer, C=[0,1])</div>
             <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
-              [ {f3(-obs.l1)},  1 ]<br/>
-              [ {f3(-sys.Ks/M - obs.l2)},  {f3(-D/M)} ]
+              [ 0,  {f3(1 - obs.l1)} ]<br/>
+              [ {f3(-sys.Ks/M)},  {f3(-D/M - obs.l2)} ]
             </div>
           </div>
           <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
             <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Dual Ackermann gains L</div>
             <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
-              l₁ = 2ζ_o·ωn_o − D/M = {f3(obs.l1)}<br/>
-              l₂ = ωn_o² − Ks/M − l₁·D/M = {f3(obs.l2)}
+              l₁ = 1 − ωn_o²·M/Ks = {f3(obs.l1)}<br/>
+              l₂ = 2ζ_o·ωn_o − D/M = {f3(obs.l2)}
             </div>
           </div>
           <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
@@ -1751,6 +1822,51 @@ function ControlPanel1({ sys, params }) {
             </div>
           </div>
         </div>
+      ) : mode === "kal" ? (
+        kal ? (
+          <div style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+            <div>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Filter CARE solution S (C=[0,1])</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                [ {f3(kal.s11)},  {f3(kal.s12)} ]<br/>
+                [ {f3(kal.s12)},  {f3(kal.s22)} ]
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Kalman gains L = S·Cᵀ/Rn</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                l₁ = s₁₂/Rn = {f3(kal.l1)}<br/>
+                l₂ = s₂₂/Rn = {f3(kal.l2)}
+              </div>
+            </div>
+          </div>
+        ) : <div style={{ color:K.red, fontSize:11 }}>Filter CARE failed — adjust Qn/Rn.</div>
+      ) : mode === "lqg" ? (
+        (lqr && kal) ? (
+          <div style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+            <div>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>LQR poles (controller)</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                K = [{f3(lqr.k1)}, {f3(lqr.k2)}]
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Kalman poles (observer)</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                L = [{f3(kal.l1)}, {f3(kal.l2)}]ᵀ
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Separation principle</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                CL poles = K-poles ∪ L-poles<br/>
+                4 eigenvalues total (2+2)
+              </div>
+            </div>
+          </div>
+        ) : <div style={{ color:K.red, fontSize:11 }}>LQG requires valid LQR and Kalman solutions.</div>
       ) : (
         <div style={{ color:K.red, fontSize:11 }}>CARE returned no solution — adjust Q/R.</div>
       )}
@@ -1761,10 +1877,10 @@ function ControlPanel1({ sys, params }) {
         <div style={{ padding:"8px 14px", borderBottom:`1px solid ${K.border}`,
           display:"flex", gap:20, alignItems:"center", fontSize:9.5 }}>
           <span style={{ color:K.blue }}>— open-loop</span>
-          <span style={{ color: mode==="pp" ? K.green : mode==="lqr" ? K.teal : K.orange }}>
-            — {mode==="pp" ? "pole placement" : mode==="lqr" ? "LQR" : "output-feedback (K·x̂)"}
+          <span style={{ color: mode==="pp"?K.green : mode==="lqr"?K.teal : mode==="lue"?K.orange : mode==="kal"?K.purple : K.amber }}>
+            — {mode==="pp"?"pole placement" : mode==="lqr"?"LQR" : mode==="lue"?"observer (K·x̂)" : mode==="kal"?"Kalman (K·x̂)" : "LQG"}
           </span>
-          {mode==="lue" && <span style={{ color:K.orange, opacity:0.6 }}>- - estimated state x̂</span>}
+          {(mode==="lue"||mode==="kal"||mode==="lqg") && <span style={{ color:mode==="lue"?K.orange:mode==="kal"?K.purple:K.amber, opacity:0.6 }}>- - estimated x̂</span>}
           <span style={{ color:K.muted }}>fault cleared at t_c=0.1 s</span>
         </div>
         <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:"100%", display:"block" }}>
@@ -1788,15 +1904,22 @@ function ControlPanel1({ sys, params }) {
           {olDPath && <path d={olDPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {olWPath && <path d={olWPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {/* Closed-loop paths */}
-          {clDPath && <path d={clDPath} fill="none" stroke={mode==="pp"?K.green:mode==="lqr"?K.teal:K.orange} strokeWidth={2.2} />}
-          {clWPath && <path d={clWPath} fill="none" stroke={mode==="pp"?K.green:mode==="lqr"?K.teal:K.orange} strokeWidth={2.2} />}
-          {/* Observer estimated-state dashed traces */}
-          {mode==="lue" && (() => {
-            const dhPath = svgPath(luePts, p => Xt(p.t), p => Ydel(p.dHat*180/Math.PI), [mt, mid]);
-            const ohPath = svgPath(luePts, p => Xt(p.t), p => Ydom(p.oHat), [mid+sep, SH-mb]);
+          {(() => {
+            const col = mode==="pp"?K.green : mode==="lqr"?K.teal : mode==="lue"?K.orange : mode==="kal"?K.purple : K.amber;
             return (<>
-              {dhPath && <path d={dhPath} fill="none" stroke={K.orange} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
-              {ohPath && <path d={ohPath} fill="none" stroke={K.orange} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+              {clDPath && <path d={clDPath} fill="none" stroke={col} strokeWidth={2.2} />}
+              {clWPath && <path d={clWPath} fill="none" stroke={col} strokeWidth={2.2} />}
+            </>);
+          })()}
+          {/* Estimated-state dashed traces for observer modes */}
+          {(mode==="lue"||mode==="kal"||mode==="lqg") && (() => {
+            const src  = mode==="lue" ? luePts : mode==="kal" ? kalPts : lqgPts;
+            const col  = mode==="lue" ? K.orange : mode==="kal" ? K.purple : K.amber;
+            const dhPath = svgPath(src, p => Xt(p.t), p => Ydel(p.dHat*180/Math.PI), [mt, mid]);
+            const ohPath = svgPath(src, p => Xt(p.t), p => Ydom(p.oHat), [mid+sep, SH-mb]);
+            return (<>
+              {dhPath && <path d={dhPath} fill="none" stroke={col} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+              {ohPath && <path d={ohPath} fill="none" stroke={col} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
             </>);
           })()}
           <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [deg]</text>
@@ -1811,7 +1934,11 @@ function ControlPanel1({ sys, params }) {
           ? "Pole Placement places eigenvalues exactly. k₂>0 adds damping torque — same principle as a PSS. k₁>0 adds synchronising torque."
           : mode === "lqr"
           ? "LQR minimises J=∫(Qδ·δ²+QΔω·Δω²+R·u²)dt. Increasing Qδ/QΔω vs R → more aggressive gains. Bryson's rule: set Q=diag(1/x²max), R=1/u²max."
-          : "Luenberger observer reconstructs [δ̂, Δω̂] from y=δ measurement. Observer poles placed 3–5× faster than plant. Control u=−K·x̂ uses estimated state (output feedback). Dashed line = observer estimate converging to true state."}
+          : mode === "lue"
+          ? "Luenberger observer reconstructs [δ̂,Δω̂] from y=Δω (C=[0,1]). Dual Ackermann places observer poles 3–5× faster than plant. u=−K·x̂ (output feedback). Dashed = estimated state converging to true trajectory."
+          : mode === "kal"
+          ? "Kalman filter is the LQR dual: filter CARE AS+SAᵀ−SCᵀRn⁻¹CS+Qn=0 → L=SCᵀ/Rn. Larger Qn/Rn → more aggressive observer. Optimal in minimum-variance sense for Gaussian noise."
+          : "LQG = LQR controller (K) + Kalman filter (L). Certainty Equivalence: u=−K·x̂. Separation Principle: CL poles = K-poles ∪ L-poles independently. Adjust weights in LQR/Kalman tabs."}
       </div>
 
     </div>

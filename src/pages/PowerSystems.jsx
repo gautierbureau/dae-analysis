@@ -163,11 +163,12 @@ function solve3x3(J, b) {
   ];
 }
 
-// BDF1-Newton DAE solver: x = [δ, Δω, Pe], returns [{t, delta, domega}]
+// BDF1-Newton DAE solver: x = [δ, Δω, Pe]
+// Returns { pts: [{t, delta, domega}], iterCounts: [int] }
 function simulateBdf1Demo(params, delta0, h, clearTime, tEnd) {
   const { H, D, Xs, E_prime, V, Pm, f0 } = params;
   const omega_s = 2 * Math.PI * f0;
-  const pts = [];
+  const pts = [], iterCounts = [];
   let delta = delta0, domega = 0;
   let Pe = (E_prime * V / Xs) * Math.sin(delta0);
   let t = 0;
@@ -176,7 +177,9 @@ function simulateBdf1Demo(params, delta0, h, clearTime, tEnd) {
     const Xs_eff = t < clearTime ? 1e9 : Xs;
     const dn = delta, dwn = domega;
     let x = [delta, domega, Pe];
+    let niters = 0;
     for (let iter = 0; iter < 25; iter++) {
+      niters++;
       const [di, dw, pe] = x;
       const F = [
         (di - dn) / h - dw,
@@ -194,11 +197,12 @@ function simulateBdf1Demo(params, delta0, h, clearTime, tEnd) {
       x = [x[0] - dx[0], x[1] - dx[1], x[2] - dx[2]];
       if (!isFinite(x[0])) break;
     }
+    iterCounts.push(niters);
     [delta, domega, Pe] = x;
     t += h;
     if (!isFinite(delta) || Math.abs(delta) > 25 || Math.abs(domega) > 300) break;
   }
-  return pts;
+  return { pts, iterCounts };
 }
 
 // RK4 simulation with variable step h (marks divergence with a NaN sentinel)
@@ -984,9 +988,13 @@ function TheoryPanel({ sys, params }) {
   const { H, D, Xs, E_prime, V, f0 } = params;
   const omega_s_val = 2 * Math.PI * f0;
   const DEMO_TC = 0.1, DEMO_TEND = 3.0;
-  const bdf1Pts = useMemo(
-    () => sys ? simulateBdf1Demo(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND) : [],
+  const bdf1Data = useMemo(
+    () => sys
+      ? simulateBdf1Demo(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND)
+      : { pts: [], iterCounts: [] },
     [sys, params, hBdf1]);
+  const bdf1Pts        = bdf1Data.pts;
+  const bdf1IterCounts = bdf1Data.iterCounts;
   const rk4Pts  = useMemo(
     () => sys ? rk4DemoH(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND) : [],
     [sys, params, hBdf1]);
@@ -1302,6 +1310,52 @@ function TheoryPanel({ sys, params }) {
                     </text>
                   </svg>
                 </div>
+                {/* Newton iterations bar chart */}
+                {bdf1IterCounts.length > 0 && (() => {
+                  const bcW = 720, bcH = 72, bcml = 60, bcmr = 20, bcmt = 10, bcmb = 22;
+                  const bcpw = bcW - bcml - bcmr, bcph = bcH - bcmt - bcmb;
+                  const maxI = 5;
+                  const barW = bcpw / bdf1IterCounts.length;
+                  const iterCol = [K.green, K.green, K.amber, K.orange, K.red];
+                  const tcStep = Math.round(DEMO_TC / hBdf1);
+                  return (
+                    <div style={{ background:K.card, border:`1px solid ${K.border}`,
+                      borderRadius:8, overflow:"hidden", marginTop:8 }}>
+                      <div style={{ padding:"6px 12px 0", color:K.purple, fontSize:9,
+                        letterSpacing:"0.14em", textTransform:"uppercase", fontWeight:700 }}>
+                        Newton iterations per BDF1 step — typically 2–3; spike at fault-clear (step {tcStep})
+                      </div>
+                      <svg viewBox={`0 0 ${bcW} ${bcH}`} style={{ width:"100%", display:"block" }}>
+                        <rect x={bcml} y={bcmt} width={bcpw} height={bcph} fill={K.grid} />
+                        {[1,2,3,4,5].filter(v => v <= maxI).map(v => {
+                          const ly = bcmt + bcph * (1 - v / maxI);
+                          return (
+                            <g key={v}>
+                              <line x1={bcml} x2={bcW-bcmr} y1={ly} y2={ly}
+                                stroke={K.border} strokeWidth={0.4} />
+                              <text x={bcml-3} y={ly+3} textAnchor="end" fontSize={8} fill={K.muted}>{v}</text>
+                            </g>
+                          );
+                        })}
+                        {bdf1IterCounts.map((cnt, i) => {
+                          const bx = bcml + i * barW;
+                          const bh2 = bcph * (Math.min(cnt, maxI) / maxI);
+                          const col = iterCol[Math.min(cnt - 1, iterCol.length - 1)];
+                          return (
+                            <rect key={i} x={bx + 0.5} y={bcmt + bcph - bh2}
+                              width={Math.max(barW - 1, 0.5)} height={bh2}
+                              fill={col} opacity={0.85} />
+                          );
+                        })}
+                        <text transform={`translate(10,${bcmt + bcph/2}) rotate(-90)`}
+                          textAnchor="middle" fontSize={8} fill={K.muted}>iters</text>
+                        <text x={(bcml+bcW-bcmr)/2} y={bcH-3} textAnchor="middle" fontSize={8} fill={K.muted}>
+                          step index  ({bdf1IterCounts.length} steps, h = {hBdf1.toFixed(3)} s)
+                        </text>
+                      </svg>
+                    </div>
+                  );
+                })()}
                 <div style={{ marginTop:6, fontSize:9.5, color:K.muted, lineHeight:1.6 }}>
                   3-phase fault: Pe→0 at t=0, cleared at t_c = {DEMO_TC} s.
                   BDF1 uses a hand-coded 3×3 Newton step (≤ 25 iterations/step,

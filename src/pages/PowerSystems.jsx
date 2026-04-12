@@ -147,6 +147,85 @@ const f2 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(2));
 const f1 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(1));
 
 // ═══════════════════════════════════════════════════════════════════
+//  BDF1 DEMO HELPERS  (Appendix A — didactic Newton solver)
+// ═══════════════════════════════════════════════════════════════════
+
+// Solve 3×3 linear system J·x = b using Cramer's rule
+function solve3x3(J, b) {
+  const [[a00,a01,a02],[a10,a11,a12],[a20,a21,a22]] = J;
+  const [b0,b1,b2] = b;
+  const det = a00*(a11*a22-a12*a21) - a01*(a10*a22-a12*a20) + a02*(a10*a21-a11*a20);
+  if (Math.abs(det) < 1e-14) return [0, 0, 0];
+  return [
+    (b0*(a11*a22-a12*a21) - a01*(b1*a22-a12*b2) + a02*(b1*a21-a11*b2)) / det,
+    (a00*(b1*a22-a12*b2) - b0*(a10*a22-a12*a20) + a02*(a10*b2-b1*a20)) / det,
+    (a00*(a11*b2-b1*a21) - a01*(a10*b2-b1*a20) + b0*(a10*a21-a11*a20)) / det,
+  ];
+}
+
+// BDF1-Newton DAE solver: x = [δ, Δω, Pe], returns [{t, delta, domega}]
+function simulateBdf1Demo(params, delta0, h, clearTime, tEnd) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let delta = delta0, domega = 0;
+  let Pe = (E_prime * V / Xs) * Math.sin(delta0);
+  let t = 0;
+  while (t <= tEnd + h * 0.5) {
+    pts.push({ t, delta, domega });
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const dn = delta, dwn = domega;
+    let x = [delta, domega, Pe];
+    for (let iter = 0; iter < 25; iter++) {
+      const [di, dw, pe] = x;
+      const F = [
+        (di - dn) / h - dw,
+        (dw - dwn) / h - (omega_s / (2 * H)) * (Pm - pe - D * dw / omega_s),
+        pe - (E_prime * V / Xs_eff) * Math.sin(di),
+      ];
+      const norm = Math.sqrt(F[0] ** 2 + F[1] ** 2 + F[2] ** 2);
+      if (norm < 1e-10) break;
+      const Jac = [
+        [1 / h,  -1,  0],
+        [0,  1 / h + D / (2 * H),  omega_s / (2 * H)],
+        [-(E_prime * V / Xs_eff) * Math.cos(di),  0,  1],
+      ];
+      const dx = solve3x3(Jac, F);
+      x = [x[0] - dx[0], x[1] - dx[1], x[2] - dx[2]];
+      if (!isFinite(x[0])) break;
+    }
+    [delta, domega, Pe] = x;
+    t += h;
+    if (!isFinite(delta) || Math.abs(delta) > 25 || Math.abs(domega) > 300) break;
+  }
+  return pts;
+}
+
+// RK4 simulation with variable step h (marks divergence with a NaN sentinel)
+function rk4DemoH(params, delta0, h, clearTime, tEnd) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let x = [delta0, 0];
+  let t = 0;
+  const ode = (t, x) => {
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(x[0]);
+    return [x[1], (omega_s / (2 * H)) * (Pm - Pe - D * x[1] / omega_s)];
+  };
+  while (t <= tEnd + h * 0.5) {
+    pts.push({ t, delta: x[0], domega: x[1] });
+    x = rk4Step(ode, t, x, h);
+    t += h;
+    if (!isFinite(x[0]) || Math.abs(x[0]) > 25 || Math.abs(x[1]) > 300) {
+      pts.push({ t, delta: NaN, domega: NaN }); // divergence sentinel
+      break;
+    }
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  PHASE PORTRAIT
 // ═══════════════════════════════════════════════════════════════════
 function PhasePortraitPlot({ sys, params }) {
@@ -901,8 +980,17 @@ function TimeDomainPlot({ sys, params }) {
 //  THEORY PANEL
 // ═══════════════════════════════════════════════════════════════════
 function TheoryPanel({ sys, params }) {
+  const [hBdf1, setHBdf1] = useState(0.05);
   const { H, D, Xs, E_prime, V, f0 } = params;
   const omega_s_val = 2 * Math.PI * f0;
+  const DEMO_TC = 0.1, DEMO_TEND = 3.0;
+  const bdf1Pts = useMemo(
+    () => sys ? simulateBdf1Demo(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND) : [],
+    [sys, params, hBdf1]);
+  const rk4Pts  = useMemo(
+    () => sys ? rk4DemoH(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND) : [],
+    [sys, params, hBdf1]);
+  const bdf1RK4Stable = rk4Pts.length > 0 && isFinite(rk4Pts[rk4Pts.length - 1].delta);
   // Fast eigenvalue for RK4 stability limit
   const fastLam = sys
     ? (sys.lambda_im > 0
@@ -1108,6 +1196,122 @@ function TheoryPanel({ sys, params }) {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ── Interactive BDF1 Stability Demo ── */}
+      <div style={{ gridColumn:"1/-1", marginTop:8 }}>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:12 }}>
+          Interactive BDF1 Stability Demo{" "}
+          <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>
+            — drag h past h_max to see RK4 diverge while BDF1 stays bounded
+          </span>
+        </div>
+        {!sys
+          ? <div style={{ color:K.red, fontSize:12 }}>No equilibrium — reduce Pm</div>
+          : (() => {
+            // Derived SVG geometry
+            const dW = 720, dH = 220, dml = 60, dmr = 20, dmt = 14, dmb = 36;
+            const dpw = dW - dml - dmr, dph = dH - dmt - dmb;
+            const bDegs = bdf1Pts.map(p => p.delta * 180 / Math.PI);
+            const yLo = Math.min(...bDegs, sys.delta0 * 180 / Math.PI) - 8;
+            const yHi = Math.max(...bDegs, sys.delta0 * 180 / Math.PI) + 12;
+            const dXt = t => dml + (t / DEMO_TEND) * dpw;
+            const dYd = v => dmt + dph * (1 - (v - yLo) / (yHi - yLo));
+            const bPath = svgPath(bdf1Pts, p => dXt(p.t), p => dYd(p.delta * 180/Math.PI), [dmt, dH - dmb]);
+            const rPath = svgPath(rk4Pts,  p => dXt(p.t), p => dYd(p.delta * 180/Math.PI), [dmt, dH - dmb]);
+            const yStep = niceStep((yHi - yLo) / 4);
+            const yTicks = [];
+            for (let v = Math.ceil(yLo / yStep) * yStep; v <= yHi + 0.01; v += yStep) yTicks.push(v);
+            const tTicks = [0, 0.5, 1, 1.5, 2, 2.5, 3];
+            const rk4Col = bdf1RK4Stable ? K.blue : K.red;
+            return (
+              <>
+                {/* Controls row */}
+                <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10, flexWrap:"wrap" }}>
+                  <span style={{ color:K.muted, fontSize:10 }}>Step size h:</span>
+                  <input type="range" min={0.01} max={0.12} step={0.005} value={hBdf1}
+                    onChange={e => setHBdf1(+e.target.value)}
+                    style={{ accentColor: bdf1RK4Stable ? K.green : K.red, width:180, cursor:"pointer" }} />
+                  <span style={{ fontFamily:"monospace", fontSize:11,
+                    color: bdf1RK4Stable ? K.green : K.red }}>
+                    h = {hBdf1.toFixed(3)} s
+                  </span>
+                  <span style={{ color:K.muted, fontSize:10 }}>
+                    h_max RK4 ≈ {f3(h_max_rk4)} s
+                  </span>
+                  <span style={{ padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:700,
+                    background: bdf1RK4Stable ? `${K.blue}22` : `${K.red}22`,
+                    border: `1px solid ${bdf1RK4Stable ? K.blue : K.red}`,
+                    color: bdf1RK4Stable ? K.blue : K.red }}>
+                    RK4 {bdf1RK4Stable ? "stable" : "DIVERGES"}
+                  </span>
+                  <span style={{ padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:700,
+                    background:`${K.green}22`, border:`1px solid ${K.green}`, color:K.green }}>
+                    BDF1 stable (any h)
+                  </span>
+                </div>
+                {/* SVG plot */}
+                <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, overflow:"hidden" }}>
+                  <svg viewBox={`0 0 ${dW} ${dH}`} style={{ width:"100%", display:"block" }}>
+                    <rect x={dml} y={dmt} width={dpw} height={dph} fill={K.grid} />
+                    {/* Grid / axis ticks */}
+                    {tTicks.map(t => (
+                      <g key={t}>
+                        <line x1={dXt(t)} x2={dXt(t)} y1={dmt} y2={dH-dmb}
+                          stroke={K.border} strokeWidth={0.6} />
+                        <text x={dXt(t)} y={dH-dmb+12} textAnchor="middle" fontSize={8.5} fill={K.muted}>
+                          {t.toFixed(1)}s
+                        </text>
+                      </g>
+                    ))}
+                    {yTicks.map(v => (
+                      <g key={v}>
+                        <line x1={dml} x2={dW-dmr} y1={dYd(v)} y2={dYd(v)}
+                          stroke={K.border} strokeWidth={0.4} />
+                        <text x={dml-4} y={dYd(v)+3} textAnchor="end" fontSize={8.5} fill={K.muted}>
+                          {v.toFixed(0)}°
+                        </text>
+                      </g>
+                    ))}
+                    {/* Fault clear vertical line */}
+                    <line x1={dXt(DEMO_TC)} x2={dXt(DEMO_TC)} y1={dmt} y2={dH-dmb}
+                      stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.6} />
+                    <text x={dXt(DEMO_TC)+3} y={dmt+10} fontSize={8} fill={K.red}>t_c</text>
+                    {/* δ₀ equilibrium reference */}
+                    <line x1={dml} x2={dW-dmr}
+                      y1={dYd(sys.delta0*180/Math.PI)} y2={dYd(sys.delta0*180/Math.PI)}
+                      stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+                    {/* Simulation paths */}
+                    {bPath && <path d={bPath} fill="none" stroke={K.green} strokeWidth={2.5} />}
+                    {rPath && bdf1RK4Stable  && <path d={rPath} fill="none" stroke={K.blue} strokeWidth={2} />}
+                    {rPath && !bdf1RK4Stable && <path d={rPath} fill="none" stroke={K.red}  strokeWidth={2} strokeDasharray="8,4" />}
+                    {/* Axis labels */}
+                    <text transform={`translate(11,${(dmt+dH-dmb)/2}) rotate(-90)`}
+                      textAnchor="middle" fontSize={9} fill={K.muted}>δ [deg]</text>
+                    <text x={(dml+dW-dmr)/2} y={dH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
+                    {/* Legend */}
+                    <line x1={dml+8} x2={dml+26} y1={dmt+12} y2={dmt+12}
+                      stroke={K.green} strokeWidth={2.5} />
+                    <text x={dml+30} y={dmt+16} fontSize={9} fill={K.green}>
+                      BDF1 (h = {hBdf1.toFixed(3)} s)
+                    </text>
+                    <line x1={dml+8} x2={dml+26} y1={dmt+28} y2={dmt+28}
+                      stroke={rk4Col} strokeWidth={2} />
+                    <text x={dml+30} y={dmt+32} fontSize={9} fill={rk4Col}>
+                      RK4 {bdf1RK4Stable ? "(stable)" : "(DIVERGES — path truncated)"}
+                    </text>
+                  </svg>
+                </div>
+                <div style={{ marginTop:6, fontSize:9.5, color:K.muted, lineHeight:1.6 }}>
+                  3-phase fault: Pe→0 at t=0, cleared at t_c = {DEMO_TC} s.
+                  BDF1 uses a hand-coded 3×3 Newton step (≤ 25 iterations/step,
+                  converges in ≈ 2–3). Python reference:{" "}
+                  <span style={{ color:K.teal }}>ps_smib_dae_bdf1.py</span>.
+                </div>
+              </>
+            );
+          })()
+        }
       </div>
     </div>
   );

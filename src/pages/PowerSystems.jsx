@@ -257,6 +257,39 @@ function simulateFaultControlled(params, sys, k1, k2, clearTime, tEnd, dt) {
   return pts;
 }
 
+// Observer-based output-feedback simulation (Appendix B.3)
+// Plant driven by u = -K*x̂; observer tracks true y=δ
+// Returns pts: { t, delta, domega, dHat, oHat }
+function simulateFaultObserver(params, sys, k1, k2, l1, l2, clearTime, tEnd, dt) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const M = 2 * H / omega_s;
+  const pts = [];
+  // [delta, domega, deltaHat, domegaHat]
+  let s = [sys.delta0, 0, sys.delta0 * 0.5, 0]; // start observer offset to show convergence
+  let t = 0, step = 0;
+  while (t <= tEnd + dt / 2) {
+    const [del, dom, dh, oh] = s;
+    if (step % 2 === 0) pts.push({ t, delta: del, domega: dom, dHat: dh, oHat: oh });
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(del);
+    const u  = t >= clearTime ? -(k1 * (dh - sys.delta0) + k2 * oh) : 0;
+    // Plant derivatives
+    const ddel = dom;
+    const ddom = (omega_s / (2 * H)) * (Pm + u - Pe - D * dom / omega_s);
+    // Observer derivatives (innovation = y - C*x̂ = del - dh, since C=[1,0])
+    const Ks = sys.Ks;
+    const innov = del - dh;
+    const ddh  = oh + l1 * innov;
+    const doh  = -(Ks / M) * dh - (D / M) * oh + (omega_s / (2 * H)) * (Pm + u) + l2 * innov;
+    // Forward Euler for combined system
+    s = [del + dt*ddel, dom + dt*ddom, dh + dt*ddh, oh + dt*doh];
+    t += dt; step++;
+    if (!isFinite(s[0]) || Math.abs(s[0]) > 12 || Math.abs(s[1]) > 150) break;
+  }
+  return pts;
+}
+
 // ═══════════════════════════════════════════════════════════════════
 //  PHASE PORTRAIT
 // ═══════════════════════════════════════════════════════════════════
@@ -1414,6 +1447,15 @@ function solveCare2x2(Ks, D, M, q1, q2, r) {
   return { p11, p12, p22, k1: p12 / (r * M), k2: p22 / (r * M) };
 }
 
+// Luenberger observer gains for 2×2 SMIB, output y = δ (C = [1,0])
+// A−LC: char poly → l1 = 2ζo·ωno − D/M, l2 = ωno² − Ks/M − l1·D/M
+// Returns { l1, l2 } always (closed-form, no iteration)
+function obsGains2x2(Ks, D, M, zetaO, wnO) {
+  const l1 = 2 * zetaO * wnO - D / M;
+  const l2 = wnO * wnO - Ks / M - l1 * D / M;
+  return { l1, l2 };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 //  CONTROL PANEL  (Appendix B.1 — Pole Placement via Ackermann)
 // ═══════════════════════════════════════════════════════════════════
@@ -1425,6 +1467,9 @@ function ControlPanel1({ sys, params }) {
   const [qDel, setQDel]   = useState(4.0);
   const [qOme, setQOme]   = useState(100.0);
   const [rLqr, setRLqr]   = useState(25.0);
+  // Luenberger observer natural freq & damping (default: 3× PP ωn_d)
+  const [zetaO, setZetaO] = useState(0.7);
+  const [wnO,   setWnO]   = useState(9.0);
 
   if (!sys) return (
     <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
@@ -1460,6 +1505,13 @@ function ControlPanel1({ sys, params }) {
     return { wnL, zetaL, sigma: zetaL * wnL, wd: wnL * Math.sqrt(Math.max(0, 1 - zetaL * zetaL)) };
   }, [lqr, sys.Ks, D, M]);
 
+  // Luenberger observer gains (closed-form, C=[1,0] → y=δ measurement)
+  const obs = useMemo(
+    () => obsGains2x2(sys.Ks, D, M, zetaO, wnO),
+    [sys.Ks, D, M, zetaO, wnO]);
+  const obsSigma = zetaO * wnO;
+  const obsWd    = wnO * Math.sqrt(Math.max(0, 1 - zetaO * zetaO));
+
   // Active gains (depends on mode)
   const k1Act = mode === "pp" ? k1 : (lqr ? lqr.k1 : 0);
   const k2Act = mode === "pp" ? k2 : (lqr ? lqr.k2 : 0);
@@ -1472,7 +1524,10 @@ function ControlPanel1({ sys, params }) {
   const lqrPts  = useMemo(
     () => lqr ? simulateFaultControlled(params, sys, lqr.k1, lqr.k2, 0.1, 6.0, 0.01) : [],
     [params, sys, lqr]);
-  const ctrlPts = mode === "pp" ? ppPts : lqrPts;
+  const luePts  = useMemo(
+    () => simulateFaultObserver(params, sys, k1, k2, obs.l1, obs.l2, 0.1, 6.0, 0.002),
+    [params, sys, zetaD, wnD, obs]);
+  const ctrlPts = mode === "pp" ? ppPts : mode === "lqr" ? lqrPts : luePts;
 
   // SVG geometry
   const W = 720, SH = 340, ml = 56, mr = 24, mt = 14, mb = 28;
@@ -1505,7 +1560,7 @@ function ControlPanel1({ sys, params }) {
 
       {/* ── Mode switcher ── */}
       <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
-        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"]].map(([id,lbl,sub]) => (
+        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"],["lue","⊡ Observer","B.3"]].map(([id,lbl,sub]) => (
           <button key={id} onClick={() => setMode(id)} style={{
             background: mode===id ? K.card : "transparent",
             border: `1px solid ${mode===id ? K.orange : K.border}`,
@@ -1565,7 +1620,7 @@ function ControlPanel1({ sys, params }) {
               </div>
             ))}
           </div>
-        </>) : (<>
+        </>) : mode === "lqr" ? (<>
           {[
             { lbl:"Qδ", val:qDel, set:setQDel, min:0.1, max:100, step:0.5, col:K.amber,
               note:"angle weight · Bryson: 1/δmax² (δmax=0.5→Qδ≈4)" },
@@ -1585,7 +1640,44 @@ function ControlPanel1({ sys, params }) {
               <div style={{ fontSize:8.5, color:K.muted, marginTop:3 }}>{note}</div>
             </div>
           ))}
-        </>)}
+        </>) : mode === "lue" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_o</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{zetaO.toFixed(2)}</span>
+            </div>
+            <input type="range" min={0.1} max={1.0} step={0.05} value={zetaO}
+              onChange={e => setZetaO(+e.target.value)}
+              style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>observer damping ratio</div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.orange, fontWeight:700, fontSize:13 }}>ωn_o [rad/s]</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{wnO.toFixed(1)}</span>
+            </div>
+            <input type="range" min={1} max={30} step={0.5} value={wnO}
+              onChange={e => setWnO(+e.target.value)}
+              style={{ width:"100%", accentColor:K.orange, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>
+              rule: ωn_o ≈ 3–5× ωn_plant ({f2(sys.omega_n)} rad/s)
+            </div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>Ackermann gains (dual)</div>
+            {[
+              { l:"l₁ (angle)", v:f3(obs.l1) },
+              { l:"l₂ (speed)", v:f3(obs.l2) },
+              { l:"Obs Re(λ)", v:`${f3(-obsSigma)} rad/s` },
+              { l:"Obs Im(λ)", v:`±${f3(obsWd)} rad/s` },
+            ].map(({ l, v }) => (
+              <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
+                <span style={{ color:K.muted }}>{l}</span>
+                <span style={{ color:K.orange, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </>) : null}
       </div>
 
       {/* ── Formula / P-matrix info bar ── */}
@@ -1634,6 +1726,31 @@ function ControlPanel1({ sys, params }) {
             </div>
           )}
         </div>
+      ) : mode === "lue" ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A − L·C (observer, C=[1,0])</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ {f3(-obs.l1)},  1 ]<br/>
+              [ {f3(-sys.Ks/M - obs.l2)},  {f3(-D/M)} ]
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Dual Ackermann gains L</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              l₁ = 2ζ_o·ωn_o − D/M = {f3(obs.l1)}<br/>
+              l₂ = ωn_o² − Ks/M − l₁·D/M = {f3(obs.l2)}
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Observer poles</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              Re = {f3(-obsSigma)} rad/s<br/>
+              Im = ±{f3(obsWd)} rad/s
+            </div>
+          </div>
+        </div>
       ) : (
         <div style={{ color:K.red, fontSize:11 }}>CARE returned no solution — adjust Q/R.</div>
       )}
@@ -1644,9 +1761,10 @@ function ControlPanel1({ sys, params }) {
         <div style={{ padding:"8px 14px", borderBottom:`1px solid ${K.border}`,
           display:"flex", gap:20, alignItems:"center", fontSize:9.5 }}>
           <span style={{ color:K.blue }}>— open-loop</span>
-          <span style={{ color: mode==="pp" ? K.green : K.teal }}>
-            — {mode==="pp" ? "pole placement" : "LQR"}
+          <span style={{ color: mode==="pp" ? K.green : mode==="lqr" ? K.teal : K.orange }}>
+            — {mode==="pp" ? "pole placement" : mode==="lqr" ? "LQR" : "output-feedback (K·x̂)"}
           </span>
+          {mode==="lue" && <span style={{ color:K.orange, opacity:0.6 }}>- - estimated state x̂</span>}
           <span style={{ color:K.muted }}>fault cleared at t_c=0.1 s</span>
         </div>
         <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:"100%", display:"block" }}>
@@ -1670,8 +1788,17 @@ function ControlPanel1({ sys, params }) {
           {olDPath && <path d={olDPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {olWPath && <path d={olWPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
           {/* Closed-loop paths */}
-          {clDPath && <path d={clDPath} fill="none" stroke={mode==="pp"?K.green:K.teal} strokeWidth={2.2} />}
-          {clWPath && <path d={clWPath} fill="none" stroke={mode==="pp"?K.green:K.teal} strokeWidth={2.2} />}
+          {clDPath && <path d={clDPath} fill="none" stroke={mode==="pp"?K.green:mode==="lqr"?K.teal:K.orange} strokeWidth={2.2} />}
+          {clWPath && <path d={clWPath} fill="none" stroke={mode==="pp"?K.green:mode==="lqr"?K.teal:K.orange} strokeWidth={2.2} />}
+          {/* Observer estimated-state dashed traces */}
+          {mode==="lue" && (() => {
+            const dhPath = svgPath(luePts, p => Xt(p.t), p => Ydel(p.dHat*180/Math.PI), [mt, mid]);
+            const ohPath = svgPath(luePts, p => Xt(p.t), p => Ydom(p.oHat), [mid+sep, SH-mb]);
+            return (<>
+              {dhPath && <path d={dhPath} fill="none" stroke={K.orange} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+              {ohPath && <path d={ohPath} fill="none" stroke={K.orange} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+            </>);
+          })()}
           <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [deg]</text>
           <text x={ml+8} y={mid+sep+14} fontSize={9} fill={K.blue}>Δω [rad/s]</text>
           <text x={W/2}  y={SH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
@@ -1682,7 +1809,9 @@ function ControlPanel1({ sys, params }) {
       <div style={{ fontSize:9.5, color:K.muted, lineHeight:1.7 }}>
         {mode === "pp"
           ? "Pole Placement places eigenvalues exactly. k₂>0 adds damping torque — same principle as a PSS. k₁>0 adds synchronising torque."
-          : "LQR minimises J=∫(Qδ·δ²+QΔω·Δω²+R·u²)dt. Increasing Qδ/QΔω vs R → more aggressive gains. Bryson's rule: set Q=diag(1/x²max), R=1/u²max."}
+          : mode === "lqr"
+          ? "LQR minimises J=∫(Qδ·δ²+QΔω·Δω²+R·u²)dt. Increasing Qδ/QΔω vs R → more aggressive gains. Bryson's rule: set Q=diag(1/x²max), R=1/u²max."
+          : "Luenberger observer reconstructs [δ̂, Δω̂] from y=δ measurement. Observer poles placed 3–5× faster than plant. Control u=−K·x̂ uses estimated state (output feedback). Dashed line = observer estimate converging to true state."}
       </div>
 
     </div>

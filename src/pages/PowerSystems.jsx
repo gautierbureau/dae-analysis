@@ -1,4 +1,6 @@
 import { useState, useMemo } from "react";
+import Eq from '../components/Eq.jsx';
+import TaxonomyPage from './ps/TaxonomyPage.jsx';
 import Ch2 from './ps/Ch2.jsx';
 import Ch3 from './ps/Ch3.jsx';
 import Ch4 from './ps/Ch4.jsx';
@@ -39,11 +41,13 @@ const TABS = [
   { id:"time-domain",    label:"Time Domain",        glyph:"∿"  },
   { id:"bifurcation",    label:"Bifurcation",        glyph:"⊕"  },
   { id:"system",         label:"System",             glyph:"Σ"  },
+  { id:"control",        label:"Control",            glyph:"⚙"  },
   { id:"theory",         label:"Theory",             glyph:"§"  },
 ];
 
 // All chapters with prerequisite locking
 const CHAPTERS = [
+  { id:'ch0', label:'Ch.0 — Mode Atlas',             short:'Mode Atlas',       prereq:[]        },
   { id:'ch1', label:'Ch.1 — 2nd Order Classical',   short:'SMIB 2nd',        prereq:[]        },
   { id:'ch2', label:'Ch.2 — 3rd Order Flux Decay',  short:'Flux Decay',      prereq:['ch1']   },
   { id:'ch3', label:'Ch.3 — 6th Order Salient Pole',short:'6th Order',       prereq:['ch2']   },
@@ -145,6 +149,149 @@ function niceStep(rng) {
 const f3 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(3));
 const f2 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(2));
 const f1 = v => (!isFinite(v) || isNaN(v) ? "—" : v.toFixed(1));
+
+// ═══════════════════════════════════════════════════════════════════
+//  BDF1 DEMO HELPERS  (Appendix A — didactic Newton solver)
+// ═══════════════════════════════════════════════════════════════════
+
+// Solve 3×3 linear system J·x = b using Cramer's rule
+function solve3x3(J, b) {
+  const [[a00,a01,a02],[a10,a11,a12],[a20,a21,a22]] = J;
+  const [b0,b1,b2] = b;
+  const det = a00*(a11*a22-a12*a21) - a01*(a10*a22-a12*a20) + a02*(a10*a21-a11*a20);
+  if (Math.abs(det) < 1e-14) return [0, 0, 0];
+  return [
+    (b0*(a11*a22-a12*a21) - a01*(b1*a22-a12*b2) + a02*(b1*a21-a11*b2)) / det,
+    (a00*(b1*a22-a12*b2) - b0*(a10*a22-a12*a20) + a02*(a10*b2-b1*a20)) / det,
+    (a00*(a11*b2-b1*a21) - a01*(a10*b2-b1*a20) + b0*(a10*a21-a11*a20)) / det,
+  ];
+}
+
+// BDF1-Newton DAE solver: x = [δ, Δω, Pe]
+// Returns { pts: [{t, delta, domega}], iterCounts: [int] }
+function simulateBdf1Demo(params, delta0, h, clearTime, tEnd) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [], iterCounts = [];
+  let delta = delta0, domega = 0;
+  let Pe = (E_prime * V / Xs) * Math.sin(delta0);
+  let t = 0;
+  while (t <= tEnd + h * 0.5) {
+    pts.push({ t, delta, domega });
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const dn = delta, dwn = domega;
+    let x = [delta, domega, Pe];
+    let niters = 0;
+    for (let iter = 0; iter < 25; iter++) {
+      niters++;
+      const [di, dw, pe] = x;
+      const F = [
+        (di - dn) / h - dw,
+        (dw - dwn) / h - (omega_s / (2 * H)) * (Pm - pe - D * dw / omega_s),
+        pe - (E_prime * V / Xs_eff) * Math.sin(di),
+      ];
+      const norm = Math.sqrt(F[0] ** 2 + F[1] ** 2 + F[2] ** 2);
+      if (norm < 1e-10) break;
+      const Jac = [
+        [1 / h,  -1,  0],
+        [0,  1 / h + D / (2 * H),  omega_s / (2 * H)],
+        [-(E_prime * V / Xs_eff) * Math.cos(di),  0,  1],
+      ];
+      const dx = solve3x3(Jac, F);
+      x = [x[0] - dx[0], x[1] - dx[1], x[2] - dx[2]];
+      if (!isFinite(x[0])) break;
+    }
+    iterCounts.push(niters);
+    [delta, domega, Pe] = x;
+    t += h;
+    if (!isFinite(delta) || Math.abs(delta) > 25 || Math.abs(domega) > 300) break;
+  }
+  return { pts, iterCounts };
+}
+
+// RK4 simulation with variable step h (marks divergence with a NaN sentinel)
+function rk4DemoH(params, delta0, h, clearTime, tEnd) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let x = [delta0, 0];
+  let t = 0;
+  const ode = (t, x) => {
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(x[0]);
+    return [x[1], (omega_s / (2 * H)) * (Pm - Pe - D * x[1] / omega_s)];
+  };
+  while (t <= tEnd + h * 0.5) {
+    pts.push({ t, delta: x[0], domega: x[1] });
+    x = rk4Step(ode, t, x, h);
+    t += h;
+    if (!isFinite(x[0]) || Math.abs(x[0]) > 25 || Math.abs(x[1]) > 300) {
+      pts.push({ t, delta: NaN, domega: NaN }); // divergence sentinel
+      break;
+    }
+  }
+  return pts;
+}
+
+// RK4 fault simulation with state-feedback control (Appendix B — pole placement)
+// u = -(k1*(δ−δ0) + k2*Δω), applied as ΔPm after fault clears
+function simulateFaultControlled(params, sys, k1, k2, clearTime, tEnd, dt) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const pts = [];
+  let x = [sys.delta0, 0];
+  let t = 0, step = 0;
+  const ode = (t, x) => {
+    const [delta, domega] = x;
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(delta);
+    const u = t >= clearTime ? -(k1 * (delta - sys.delta0) + k2 * domega) : 0;
+    return [
+      domega,
+      (omega_s / (2 * H)) * (Pm + u - Pe - D * domega / omega_s),
+    ];
+  };
+  while (t <= tEnd + dt / 2) {
+    if (step % 2 === 0) pts.push({ t, delta: x[0], domega: x[1] });
+    x = rk4Step(ode, t, x, dt);
+    t += dt; step++;
+    if (!isFinite(x[0]) || Math.abs(x[0]) > 12 || Math.abs(x[1]) > 150) break;
+  }
+  return pts;
+}
+
+// Observer-based output-feedback simulation (Appendix B.3/B.4)
+// Plant driven by u = -K*x̂; observer tracks true y=Δω (C=[0,1])
+// Returns pts: { t, delta, domega, dHat, oHat }
+function simulateFaultObserver(params, sys, k1, k2, l1, l2, clearTime, tEnd, dt) {
+  const { H, D, Xs, E_prime, V, Pm, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const M = 2 * H / omega_s;
+  const pts = [];
+  // [delta, domega, deltaHat, domegaHat]
+  let s = [sys.delta0, 0, sys.delta0 * 0.5, 0]; // start observer offset to show convergence
+  let t = 0, step = 0;
+  while (t <= tEnd + dt / 2) {
+    const [del, dom, dh, oh] = s;
+    if (step % 2 === 0) pts.push({ t, delta: del, domega: dom, dHat: dh, oHat: oh });
+    const Xs_eff = t < clearTime ? 1e9 : Xs;
+    const Pe = (E_prime * V / Xs_eff) * Math.sin(del);
+    const u  = t >= clearTime ? -(k1 * (dh - sys.delta0) + k2 * oh) : 0;
+    // Plant derivatives
+    const ddel = dom;
+    const ddom = (omega_s / (2 * H)) * (Pm + u - Pe - D * dom / omega_s);
+    // Observer derivatives (innovation = y - C*x̂ = dom - oh, since C=[0,1])
+    const Ks = sys.Ks;
+    const innov = dom - oh;
+    const ddh  = oh + l1 * innov;
+    const doh  = -(Ks / M) * dh - (D / M) * oh + (omega_s / (2 * H)) * (Pm + u) + l2 * innov;
+    // Forward Euler for combined system
+    s = [del + dt*ddel, dom + dt*ddom, dh + dt*ddh, oh + dt*doh];
+    t += dt; step++;
+    if (!isFinite(s[0]) || Math.abs(s[0]) > 12 || Math.abs(s[1]) > 150) break;
+  }
+  return pts;
+}
 
 // ═══════════════════════════════════════════════════════════════════
 //  PHASE PORTRAIT
@@ -901,8 +1048,21 @@ function TimeDomainPlot({ sys, params }) {
 //  THEORY PANEL
 // ═══════════════════════════════════════════════════════════════════
 function TheoryPanel({ sys, params }) {
+  const [hBdf1, setHBdf1] = useState(0.05);
   const { H, D, Xs, E_prime, V, f0 } = params;
   const omega_s_val = 2 * Math.PI * f0;
+  const DEMO_TC = 0.1, DEMO_TEND = 3.0;
+  const bdf1Data = useMemo(
+    () => sys
+      ? simulateBdf1Demo(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND)
+      : { pts: [], iterCounts: [] },
+    [sys, params, hBdf1]);
+  const bdf1Pts        = bdf1Data.pts;
+  const bdf1IterCounts = bdf1Data.iterCounts;
+  const rk4Pts  = useMemo(
+    () => sys ? rk4DemoH(params, sys.delta0, hBdf1, DEMO_TC, DEMO_TEND) : [],
+    [sys, params, hBdf1]);
+  const bdf1RK4Stable = rk4Pts.length > 0 && isFinite(rk4Pts[rk4Pts.length - 1].delta);
   // Fast eigenvalue for RK4 stability limit
   const fastLam = sys
     ? (sys.lambda_im > 0
@@ -922,24 +1082,24 @@ function TheoryPanel({ sys, params }) {
   const j21 = 0, j22 = 1 / h_d + D / (2 * H), j23 = omega_s_val / (2 * H);
   const j31 = sys ? -(E_prime * V / Xs) * Math.cos(sys.delta0) : 0, j32 = 0, j33 = 1;
   const eqRows = [
-    ["States",           "δ (rotor angle),  Δω (speed deviation)"],
-    ["Swing eq.",        "dδ/dt  = Δω"],
-    ["",                 "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
-    ["Electrical power", "Pe = (E′·V / Xs)·sin(δ)"],
-    ["Inertia coeff M",  "M = 2H / ωs"],
-    ["Sync. coeff Ks",   "Ks = (E′·V/Xs)·cos(δ0)"],
-    ["A matrix",         "A = [[ 0, 1 ], [−Ks/M, −D/M]]"],
-    ["Natural freq ωn",  "ωn = √(Ks / M)"],
-    ["Damping ratio ζ",  "ζ  = D / (2·√(Ks·M))"],
-    ["Eigenvalues λ",    "λ = −D/(2M) ± j·√(Ks/M − (D/2M)²)"],
+    { label: "States",           tex: String.raw`\delta\text{ (rotor angle)},\quad \Delta\omega\text{ (speed dev.)}` },
+    { label: "Swing eq.",        tex: String.raw`\frac{d\delta}{dt} = \Delta\omega` },
+    { label: "",                 tex: String.raw`\frac{d\Delta\omega}{dt} = \frac{\omega_s}{2H}\!\left(P_m - P_e - \frac{D\,\Delta\omega}{\omega_s}\right)` },
+    { label: "Elec. power",      tex: String.raw`P_e = \frac{E'V}{X_s}\sin\delta` },
+    { label: "Inertia M",        tex: String.raw`M = \frac{2H}{\omega_s}` },
+    { label: "Sync. coeff.",     tex: String.raw`K_s = \frac{E'V}{X_s}\cos\delta_0` },
+    { label: "A matrix",         tex: String.raw`\mathbf{A} = \begin{bmatrix}0&1\\-K_s/M&-D/M\end{bmatrix}` },
+    { label: "Natural freq.",    tex: String.raw`\omega_n = \sqrt{K_s/M}` },
+    { label: "Damping ratio",    tex: String.raw`\zeta = \dfrac{D}{2\sqrt{K_s M}}` },
+    { label: "Eigenvalues",      tex: String.raw`\lambda = -\tfrac{D}{2M} \pm j\sqrt{\tfrac{K_s}{M} - \!\left(\tfrac{D}{2M}\right)^{\!2}}` },
   ];
 
   const influences = [
-    { p:"H ↑",   e:"M ↑  →  ωn ↓, ζ ↓",  d:"Higher inertia slows both frequency and damping", c:K.amber  },
-    { p:"D ↑",   e:"ζ ↑ (only)",            d:"Damping only affects ζ, not ωn",                 c:K.green  },
-    { p:"Xs ↑",  e:"Ks ↓  →  ωn ↓, ζ ↓",  d:"Weaker coupling reduces synchronising torque",    c:K.orange },
-    { p:"Pm ↑",  e:"δ0 ↑  →  Ks ↓",        d:"Higher loading pushes δ0 toward 90°, reducing Ks",c:K.red   },
-    { p:"E′ ↑",  e:"Ks ↑  →  ωn ↑, ζ ↑",  d:"Higher excitation increases synchronising torque",c:K.purple },
+    { p: String.raw`H\uparrow`,   e: String.raw`M\uparrow \Rightarrow \omega_n\downarrow,\;\zeta\downarrow`,  d:"Higher inertia slows both frequency and damping", c:K.amber  },
+    { p: String.raw`D\uparrow`,   e: String.raw`\zeta\uparrow\text{ (only)}`,            d:"Damping only affects ζ, not ωn",                 c:K.green  },
+    { p: String.raw`X_s\uparrow`, e: String.raw`K_s\downarrow \Rightarrow \omega_n\downarrow,\;\zeta\downarrow`,  d:"Weaker coupling reduces synchronising torque",    c:K.orange },
+    { p: String.raw`P_m\uparrow`, e: String.raw`\delta_0\uparrow \Rightarrow K_s\downarrow`,        d:"Higher loading pushes δ₀ toward 90°, reducing Ks",c:K.red   },
+    { p: String.raw`E'\uparrow`,  e: String.raw`K_s\uparrow \Rightarrow \omega_n\uparrow,\;\zeta\uparrow`,  d:"Higher excitation increases synchronising torque",c:K.purple },
   ];
 
   return (
@@ -950,14 +1110,16 @@ function TheoryPanel({ sys, params }) {
           Model Equations
         </div>
         <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, overflow:"hidden" }}>
-          {eqRows.map(([label, eq], i) => (
-            <div key={i} style={{ display:"grid", gridTemplateColumns:"160px 1fr",
+          {eqRows.map(({ label, tex }, i) => (
+            <div key={i} style={{ display:"grid", gridTemplateColumns:"130px 1fr",
               borderBottom: i < eqRows.length-1 ? `1px solid ${K.border}` : "none",
-              padding:"9px 14px", background: i%2===0 ? "transparent" : K.surf }}>
+              padding:"9px 14px", background: i%2===0 ? "transparent" : K.surf,
+              alignItems:"center" }}>
               <div style={{ color:K.muted, fontSize:10, letterSpacing:"0.08em",
                 textTransform:"uppercase", paddingTop:1 }}>{label}</div>
-              <div style={{ color:K.teal, fontSize:11, fontFamily:"monospace",
-                whiteSpace:"pre" }}>{eq}</div>
+              <div style={{ color:K.teal }}>
+                <Eq>{tex}</Eq>
+              </div>
             </div>
           ))}
         </div>
@@ -971,10 +1133,13 @@ function TheoryPanel({ sys, params }) {
           {influences.map(({ p, e, d, c }) => (
             <div key={p} style={{ background:K.card, border:`1px solid ${c}33`,
               borderRadius:6, padding:"10px 14px" }}>
-              <div style={{ display:"flex", alignItems:"baseline", gap:12, marginBottom:4 }}>
-                <span style={{ color:c, fontWeight:700, fontSize:14,
-                  fontFamily:"monospace", minWidth:36 }}>{p}</span>
-                <span style={{ color:K.white, fontSize:12, fontFamily:"monospace" }}>{e}</span>
+              <div style={{ display:"flex", alignItems:"center", gap:16, marginBottom:4 }}>
+                <span style={{ color:c, minWidth:40 }}>
+                  <Eq>{p}</Eq>
+                </span>
+                <span style={{ color:K.white }}>
+                  <Eq>{e}</Eq>
+                </span>
               </div>
               <div style={{ color:K.muted, fontSize:10 }}>{d}</div>
             </div>
@@ -1022,30 +1187,28 @@ function TheoryPanel({ sys, params }) {
               ODE form (substituted) vs DAE form (explicit Pe)
             </div>
             {[
-              ["ODE — 2 states",  "x = [δ, Δω]ᵀ"],
-              ["",                "Pe substituted: Pe = (E′V/Xs)·sin(δ)"],
-              ["",                "Works only when Xs is constant"],
-              ["DAE — 3 states",  "x = [δ, Δω, Pe]ᵀ"],
-              ["Differential",    "dδ/dt = Δω"],
-              ["Differential",    "dΔω/dt = (ωs/2H)·(Pm − Pe − D·Δω/ωs)"],
-              ["Algebraic",       "0 = Pe − (E′V/Xs)·sin(δ)"],
-              ["Mass matrix",     "M_dae = diag(1, 1, 0)"],
-              ["",                "zeros mark algebraic rows"],
-              ["Why DAE?",        "3rd+ order: E′q is a state → Xs_eff varies →"],
-              ["",                "Pe = (E′q·V/X′d)·sin(δ) cannot be pre-substituted"],
-            ].map(([lbl, txt], i) => (
+              { lbl:"ODE — 2 states",  tex: String.raw`\mathbf{x}=[\delta,\Delta\omega]^\top`,       col:K.blue   },
+              { lbl:"",               tex: String.raw`P_e\text{ substituted: }P_e=\tfrac{E'V}{X_s}\sin\delta`, col:K.teal },
+              { lbl:"",               tex: String.raw`\text{works only when }X_s\text{ is constant}`, col:K.muted  },
+              { lbl:"DAE — 3 states", tex: String.raw`\mathbf{x}=[\delta,\Delta\omega,P_e]^\top`,     col:K.green  },
+              { lbl:"Differential",   tex: String.raw`\frac{d\delta}{dt}=\Delta\omega`,                col:K.teal   },
+              { lbl:"Differential",   tex: String.raw`\frac{d\Delta\omega}{dt}=\frac{\omega_s}{2H}\!\left(P_m-P_e-\frac{D\Delta\omega}{\omega_s}\right)`, col:K.teal },
+              { lbl:"Algebraic",      tex: String.raw`0=P_e-\tfrac{E'V}{X_s}\sin\delta`,              col:K.red    },
+              { lbl:"Mass matrix",    tex: String.raw`\mathbf{M}_\text{dae}=\mathrm{diag}(1,1,0)`,    col:K.amber  },
+              { lbl:"",               tex: String.raw`\text{zeros mark algebraic rows}`,               col:K.muted  },
+              { lbl:"Why DAE?",       tex: String.raw`E'_q\text{ is a state}\Rightarrow X_{s,\text{eff}}\text{ varies}`, col:K.teal },
+              { lbl:"",               tex: String.raw`P_e=\tfrac{E'_q V}{X'_d}\sin\delta\text{ cannot be pre-substituted}`, col:K.muted },
+            ].map(({ lbl, tex, col }, i) => (
               <div key={i} style={{ display:"grid", gridTemplateColumns:"110px 1fr",
                 padding:"5px 0",
                 borderBottom: i < 10 ? `1px solid ${K.border}` : "none",
-                background: i % 2 === 0 ? "transparent" : `${K.surf}88` }}>
+                background: i % 2 === 0 ? "transparent" : `${K.surf}88`,
+                alignItems:"center" }}>
                 <span style={{ color:K.muted, fontSize:9, letterSpacing:"0.07em",
                   textTransform: lbl ? "uppercase" : "none", paddingTop:2 }}>{lbl}</span>
-                <span style={{ color: lbl === "DAE — 3 states" ? K.green
-                  : lbl === "ODE — 2 states" ? K.blue
-                  : lbl === "Algebraic" ? K.red
-                  : lbl === "Mass matrix" ? K.amber
-                  : K.teal, fontSize:10.5, fontFamily:"monospace",
-                  whiteSpace:"pre-wrap" }}>{txt}</span>
+                <span style={{ color: col, fontSize:10.5 }}>
+                  <Eq>{tex}</Eq>
+                </span>
               </div>
             ))}
           </div>
@@ -1059,19 +1222,23 @@ function TheoryPanel({ sys, params }) {
                 BDF1 at step n→n+1: solve F(xₙ₊₁)=0
               </div>
               {[
-                ["F₁", "= (δ − δₙ)/h − Δω = 0"],
-                ["F₂", "= (Δω−Δωₙ)/h − (ωs/2H)·(Pm−Pe−D·Δω/ωs) = 0"],
-                ["F₃", "= Pe − (E′V/Xs)·sin(δ) = 0"],
-              ].map(([lbl, eq]) => (
-                <div key={lbl} style={{ display:"flex", gap:10, padding:"5px 0",
-                  borderBottom:`1px solid ${K.border}` }}>
-                  <span style={{ color:K.purple, fontWeight:700, fontFamily:"monospace",
-                    fontSize:12, width:22 }}>{lbl}</span>
-                  <span style={{ color:K.teal, fontFamily:"monospace", fontSize:10.5 }}>{eq}</span>
+                { lbl:"F_1", tex: String.raw`\frac{\delta - \delta_n}{h} - \Delta\omega = 0` },
+                { lbl:"F_2", tex: String.raw`\frac{\Delta\omega-\Delta\omega_n}{h} - \frac{\omega_s}{2H}\!\left(P_m-P_e-\frac{D\Delta\omega}{\omega_s}\right)=0` },
+                { lbl:"F_3", tex: String.raw`P_e - \frac{E'V}{X_s}\sin\delta = 0` },
+              ].map(({ lbl, tex }) => (
+                <div key={lbl} style={{ display:"flex", gap:10, padding:"7px 0",
+                  borderBottom:`1px solid ${K.border}`, alignItems:"center" }}>
+                  <span style={{ color:K.purple, minWidth:22 }}>
+                    <Eq>{lbl}</Eq>
+                  </span>
+                  <span style={{ color:K.teal }}>
+                    <Eq>{tex}</Eq>
+                  </span>
                 </div>
               ))}
               <div style={{ marginTop:10, color:K.muted, fontSize:9.5, lineHeight:1.7 }}>
-                Jacobian J = ∂F/∂x at current δ₀  (h = {h_d} s shown):
+                Jacobian <Eq>{String.raw`\mathbf{J} = \partial\mathbf{F}/\partial\mathbf{x}`}</Eq> at current{" "}
+                <Eq>{String.raw`\delta_0`}</Eq> (h = {h_d} s shown):
               </div>
               <div style={{ background:K.bg, borderRadius:5, padding:"8px 10px",
                 fontFamily:"monospace", fontSize:10, color:K.text, marginTop:4, lineHeight:1.9 }}>
@@ -1109,6 +1276,681 @@ function TheoryPanel({ sys, params }) {
           </div>
         </div>
       </div>
+
+      {/* ── Interactive BDF1 Stability Demo ── */}
+      <div style={{ gridColumn:"1/-1", marginTop:8 }}>
+        <div style={{ color:K.white, fontSize:13, fontWeight:700, marginBottom:12 }}>
+          Interactive BDF1 Stability Demo{" "}
+          <span style={{ color:K.muted, fontSize:10, fontWeight:400 }}>
+            — drag h past h_max to see RK4 diverge while BDF1 stays bounded
+          </span>
+        </div>
+        {!sys
+          ? <div style={{ color:K.red, fontSize:12 }}>No equilibrium — reduce Pm</div>
+          : (() => {
+            // Derived SVG geometry
+            const dW = 720, dH = 220, dml = 60, dmr = 20, dmt = 14, dmb = 36;
+            const dpw = dW - dml - dmr, dph = dH - dmt - dmb;
+            const bDegs = bdf1Pts.map(p => p.delta * 180 / Math.PI);
+            const yLo = Math.min(...bDegs, sys.delta0 * 180 / Math.PI) - 8;
+            const yHi = Math.max(...bDegs, sys.delta0 * 180 / Math.PI) + 12;
+            const dXt = t => dml + (t / DEMO_TEND) * dpw;
+            const dYd = v => dmt + dph * (1 - (v - yLo) / (yHi - yLo));
+            const bPath = svgPath(bdf1Pts, p => dXt(p.t), p => dYd(p.delta * 180/Math.PI), [dmt, dH - dmb]);
+            const rPath = svgPath(rk4Pts,  p => dXt(p.t), p => dYd(p.delta * 180/Math.PI), [dmt, dH - dmb]);
+            const yStep = niceStep((yHi - yLo) / 4);
+            const yTicks = [];
+            for (let v = Math.ceil(yLo / yStep) * yStep; v <= yHi + 0.01; v += yStep) yTicks.push(v);
+            const tTicks = [0, 0.5, 1, 1.5, 2, 2.5, 3];
+            const rk4Col = bdf1RK4Stable ? K.blue : K.red;
+            return (
+              <>
+                {/* Controls row */}
+                <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10, flexWrap:"wrap" }}>
+                  <span style={{ color:K.muted, fontSize:10 }}>Step size h:</span>
+                  <input type="range" min={0.01} max={0.12} step={0.005} value={hBdf1}
+                    onChange={e => setHBdf1(+e.target.value)}
+                    style={{ accentColor: bdf1RK4Stable ? K.green : K.red, width:180, cursor:"pointer" }} />
+                  <span style={{ fontFamily:"monospace", fontSize:11,
+                    color: bdf1RK4Stable ? K.green : K.red }}>
+                    h = {hBdf1.toFixed(3)} s
+                  </span>
+                  <span style={{ color:K.muted, fontSize:10 }}>
+                    h_max RK4 ≈ {f3(h_max_rk4)} s
+                  </span>
+                  <span style={{ padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:700,
+                    background: bdf1RK4Stable ? `${K.blue}22` : `${K.red}22`,
+                    border: `1px solid ${bdf1RK4Stable ? K.blue : K.red}`,
+                    color: bdf1RK4Stable ? K.blue : K.red }}>
+                    RK4 {bdf1RK4Stable ? "stable" : "DIVERGES"}
+                  </span>
+                  <span style={{ padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:700,
+                    background:`${K.green}22`, border:`1px solid ${K.green}`, color:K.green }}>
+                    BDF1 stable (any h)
+                  </span>
+                </div>
+                {/* SVG plot */}
+                <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, overflow:"hidden" }}>
+                  <svg viewBox={`0 0 ${dW} ${dH}`} style={{ width:"100%", display:"block" }}>
+                    <rect x={dml} y={dmt} width={dpw} height={dph} fill={K.grid} />
+                    {/* Grid / axis ticks */}
+                    {tTicks.map(t => (
+                      <g key={t}>
+                        <line x1={dXt(t)} x2={dXt(t)} y1={dmt} y2={dH-dmb}
+                          stroke={K.border} strokeWidth={0.6} />
+                        <text x={dXt(t)} y={dH-dmb+12} textAnchor="middle" fontSize={8.5} fill={K.muted}>
+                          {t.toFixed(1)}s
+                        </text>
+                      </g>
+                    ))}
+                    {yTicks.map(v => (
+                      <g key={v}>
+                        <line x1={dml} x2={dW-dmr} y1={dYd(v)} y2={dYd(v)}
+                          stroke={K.border} strokeWidth={0.4} />
+                        <text x={dml-4} y={dYd(v)+3} textAnchor="end" fontSize={8.5} fill={K.muted}>
+                          {v.toFixed(0)}°
+                        </text>
+                      </g>
+                    ))}
+                    {/* Fault clear vertical line */}
+                    <line x1={dXt(DEMO_TC)} x2={dXt(DEMO_TC)} y1={dmt} y2={dH-dmb}
+                      stroke={K.red} strokeWidth={1} strokeDasharray="4,3" opacity={0.6} />
+                    <text x={dXt(DEMO_TC)+3} y={dmt+10} fontSize={8} fill={K.red}>t_c</text>
+                    {/* δ₀ equilibrium reference */}
+                    <line x1={dml} x2={dW-dmr}
+                      y1={dYd(sys.delta0*180/Math.PI)} y2={dYd(sys.delta0*180/Math.PI)}
+                      stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+                    {/* Simulation paths */}
+                    {bPath && <path d={bPath} fill="none" stroke={K.green} strokeWidth={2.5} />}
+                    {rPath && bdf1RK4Stable  && <path d={rPath} fill="none" stroke={K.blue} strokeWidth={2} />}
+                    {rPath && !bdf1RK4Stable && <path d={rPath} fill="none" stroke={K.red}  strokeWidth={2} strokeDasharray="8,4" />}
+                    {/* Axis labels */}
+                    <text transform={`translate(11,${(dmt+dH-dmb)/2}) rotate(-90)`}
+                      textAnchor="middle" fontSize={9} fill={K.muted}>δ [deg]</text>
+                    <text x={(dml+dW-dmr)/2} y={dH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
+                    {/* Legend */}
+                    <line x1={dml+8} x2={dml+26} y1={dmt+12} y2={dmt+12}
+                      stroke={K.green} strokeWidth={2.5} />
+                    <text x={dml+30} y={dmt+16} fontSize={9} fill={K.green}>
+                      BDF1 (h = {hBdf1.toFixed(3)} s)
+                    </text>
+                    <line x1={dml+8} x2={dml+26} y1={dmt+28} y2={dmt+28}
+                      stroke={rk4Col} strokeWidth={2} />
+                    <text x={dml+30} y={dmt+32} fontSize={9} fill={rk4Col}>
+                      RK4 {bdf1RK4Stable ? "(stable)" : "(DIVERGES — path truncated)"}
+                    </text>
+                  </svg>
+                </div>
+                {/* Newton iterations bar chart */}
+                {bdf1IterCounts.length > 0 && (() => {
+                  const bcW = 720, bcH = 72, bcml = 60, bcmr = 20, bcmt = 10, bcmb = 22;
+                  const bcpw = bcW - bcml - bcmr, bcph = bcH - bcmt - bcmb;
+                  const maxI = 5;
+                  const barW = bcpw / bdf1IterCounts.length;
+                  const iterCol = [K.green, K.green, K.amber, K.orange, K.red];
+                  const tcStep = Math.round(DEMO_TC / hBdf1);
+                  return (
+                    <div style={{ background:K.card, border:`1px solid ${K.border}`,
+                      borderRadius:8, overflow:"hidden", marginTop:8 }}>
+                      <div style={{ padding:"6px 12px 0", color:K.purple, fontSize:9,
+                        letterSpacing:"0.14em", textTransform:"uppercase", fontWeight:700 }}>
+                        Newton iterations per BDF1 step — typically 2–3; spike at fault-clear (step {tcStep})
+                      </div>
+                      <svg viewBox={`0 0 ${bcW} ${bcH}`} style={{ width:"100%", display:"block" }}>
+                        <rect x={bcml} y={bcmt} width={bcpw} height={bcph} fill={K.grid} />
+                        {[1,2,3,4,5].filter(v => v <= maxI).map(v => {
+                          const ly = bcmt + bcph * (1 - v / maxI);
+                          return (
+                            <g key={v}>
+                              <line x1={bcml} x2={bcW-bcmr} y1={ly} y2={ly}
+                                stroke={K.border} strokeWidth={0.4} />
+                              <text x={bcml-3} y={ly+3} textAnchor="end" fontSize={8} fill={K.muted}>{v}</text>
+                            </g>
+                          );
+                        })}
+                        {bdf1IterCounts.map((cnt, i) => {
+                          const bx = bcml + i * barW;
+                          const bh2 = bcph * (Math.min(cnt, maxI) / maxI);
+                          const col = iterCol[Math.min(cnt - 1, iterCol.length - 1)];
+                          return (
+                            <rect key={i} x={bx + 0.5} y={bcmt + bcph - bh2}
+                              width={Math.max(barW - 1, 0.5)} height={bh2}
+                              fill={col} opacity={0.85} />
+                          );
+                        })}
+                        <text transform={`translate(10,${bcmt + bcph/2}) rotate(-90)`}
+                          textAnchor="middle" fontSize={8} fill={K.muted}>iters</text>
+                        <text x={(bcml+bcW-bcmr)/2} y={bcH-3} textAnchor="middle" fontSize={8} fill={K.muted}>
+                          step index  ({bdf1IterCounts.length} steps, h = {hBdf1.toFixed(3)} s)
+                        </text>
+                      </svg>
+                    </div>
+                  );
+                })()}
+                <div style={{ marginTop:6, fontSize:9.5, color:K.muted, lineHeight:1.6 }}>
+                  3-phase fault: Pe→0 at t=0, cleared at t_c = {DEMO_TC} s.
+                  BDF1 uses a hand-coded 3×3 Newton step (≤ 25 iterations/step,
+                  converges in ≈ 2–3). Python reference:{" "}
+                  <span style={{ color:K.teal }}>ps_smib_dae_bdf1.py</span>.
+                </div>
+              </>
+            );
+          })()
+        }
+      </div>
+    </div>
+  );
+}
+
+// Analytical 2×2 SMIB CARE solution (Appendix B.2 — LQR)
+// A=[[0,1],[-Ks/M,-D/M]], B=[0,1/M]ᵀ, Q=diag(q1,q2), R=r
+// Returns { p11, p12, p22, k1, k2 } or null
+function solveCare2x2(Ks, D, M, q1, q2, r) {
+  const a = Ks / M, d = D / M, beta = r * M * M;
+  const dp12 = a * a + q1 / beta;
+  if (dp12 < 0) return null;
+  const p12 = beta * (-a + Math.sqrt(dp12));
+  const dp22 = d * d + (2 * p12 + q2) / beta;
+  if (dp22 < 0) return null;
+  const p22 = beta * (-d + Math.sqrt(dp22));
+  const p11 = d * p12 + a * p22 + p12 * p22 / beta;
+  return { p11, p12, p22, k1: p12 / (r * M), k2: p22 / (r * M) };
+}
+
+// Luenberger observer gains for 2×2 SMIB, output y = Δω (C = [0,1])
+// A−LC char poly: λ²+(D/M+l2)λ+Ks/M·(1−l1) = desired λ²+2ζo·ωno·λ+ωno²
+// Returns { l1, l2 } always (closed-form, no iteration)
+function obsGains2x2(Ks, D, M, zetaO, wnO) {
+  const l1 = 1 - wnO * wnO * M / Ks;
+  const l2 = 2 * zetaO * wnO - D / M;
+  return { l1, l2 };
+}
+
+// Kalman filter CARE for 2×2 SMIB, y = Δω (C = [0,1]) — Appendix B.4
+// Filter CARE: AS + SAᵀ − S·Cᵀ·Rn⁻¹·C·S + Qn = 0  →  L = S·Cᵀ/Rn
+// Analytical closed-form (3 CARE entries give sequential solution):
+//   (1,1): s12 = Rn·(1 − √(1+qd/Rn))   [negative for qd>0]
+//   (2,2): s22 = Rn·(−D/M + √((D/M)²+(qw−2·Ks/M·s12)/Rn))
+//   (1,2): s11 = (s22·(1−s12/Rn) − D/M·s12) / (Ks/M)
+// Returns { s11,s12,s22, l1:s12/Rn, l2:s22/Rn } or null
+function solveKalmanCare2x2(Ks, D, M, qd, qw, Rn) {
+  const a = Ks / M, d = D / M;
+  const disc12 = 1 + qd / Rn;
+  if (disc12 < 0) return null;
+  const s12 = Rn * (1 - Math.sqrt(disc12));          // ≤ 0
+  const disc22 = d * d + (qw - 2 * a * s12) / Rn;
+  if (disc22 < 0) return null;
+  const s22 = Rn * (-d + Math.sqrt(disc22));
+  if (s22 <= 0) return null;
+  const s11 = (s22 * (1 - s12 / Rn) - d * s12) / a;
+  if (s11 <= 0 || !isFinite(s11)) return null;
+  return { s11, s12, s22, l1: s12 / Rn, l2: s22 / Rn };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  CONTROL PANEL  (Appendix B.1 — Pole Placement via Ackermann)
+// ═══════════════════════════════════════════════════════════════════
+function ControlPanel1({ sys, params }) {
+  const [mode,  setMode]  = useState("pp");   // "pp" | "lqr"
+  const [zetaD, setZetaD] = useState(0.5);
+  const [wnD,   setWnD]   = useState(3.0);
+  // LQR weights — Bryson defaults: δmax≈0.5 rad, Δωmax≈0.1 rad/s, ΔPmmax≈0.2 pu
+  const [qDel, setQDel]   = useState(4.0);
+  const [qOme, setQOme]   = useState(100.0);
+  const [rLqr, setRLqr]   = useState(25.0);
+  // Luenberger observer natural freq & damping (default: 3× PP ωn_d)
+  const [zetaO, setZetaO] = useState(0.7);
+  const [wnO,   setWnO]   = useState(9.0);
+  // Kalman noise covariances (Bryson-like: Qn=diag(qd,qw), Rn scalar)
+  const [kfQd,  setKfQd]  = useState(0.01);  // process noise on δ
+  const [kfQw,  setKfQw]  = useState(1.0);   // process noise on Δω (load disturbance)
+  const [kfRn,  setKfRn]  = useState(0.01);  // measurement noise on Δω
+
+  if (!sys) return (
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"center",
+      height:"100%", color:K.red, fontSize:13 }}>
+      No equilibrium — reduce Pm or increase E′·V/Xs
+    </div>
+  );
+
+  const { H, D, Xs, E_prime, V, Pm: Pm0, f0 } = params;
+  const omega_s = 2 * Math.PI * f0;
+  const M = 2 * H / omega_s;
+
+  // Closed-form Ackermann gains for 2×2 SMIB, B = [0, 1/M]ᵀ
+  // k1: angle-feedback gain (adds synchronising torque)
+  // k2: speed-feedback gain (adds damping torque — this is what a PSS does)
+  const k1 = M * wnD * wnD - sys.Ks;
+  const k2 = 2 * M * zetaD * wnD - D;
+
+  const sigmaD = zetaD * wnD;
+  const wdD    = wnD * Math.sqrt(Math.max(0, 1 - zetaD * zetaD));
+
+  // LQR: solve CARE analytically
+  const lqr = useMemo(
+    () => solveCare2x2(sys.Ks, D, M, qDel, qOme, rLqr),
+    [sys.Ks, D, M, qDel, qOme, rLqr]);
+  // LQR closed-loop mode shape
+  const lqrCl = useMemo(() => {
+    if (!lqr) return null;
+    const a11 = -(sys.Ks + lqr.k1) / M;
+    const a22 = -(D + lqr.k2) / M;
+    const wnL = Math.sqrt(Math.max(0, -a11));
+    const zetaL = wnL > 1e-9 ? -a22 / (2 * wnL) : 0;
+    return { wnL, zetaL, sigma: zetaL * wnL, wd: wnL * Math.sqrt(Math.max(0, 1 - zetaL * zetaL)) };
+  }, [lqr, sys.Ks, D, M]);
+
+  // Luenberger observer gains (closed-form, C=[1,0] → y=δ measurement)
+  const obs = useMemo(
+    () => obsGains2x2(sys.Ks, D, M, zetaO, wnO),
+    [sys.Ks, D, M, zetaO, wnO]);
+  const obsSigma = zetaO * wnO;
+  const obsWd    = wnO * Math.sqrt(Math.max(0, 1 - zetaO * zetaO));
+
+  // Kalman filter CARE (analytical, C=[0,1])
+  const kal = useMemo(
+    () => solveKalmanCare2x2(sys.Ks, D, M, kfQd, kfQw, kfRn),
+    [sys.Ks, D, M, kfQd, kfQw, kfRn]);
+
+  // Active gains (depends on mode)
+  const k1Act = mode === "pp" ? k1 : (lqr ? lqr.k1 : 0);
+  const k2Act = mode === "pp" ? k2 : (lqr ? lqr.k2 : 0);
+
+  // Time-domain simulations
+  const olPts   = useMemo(() => simulateFault(params, sys.delta0, 0.1, 6.0, 0.01),
+    [params, sys]);
+  const ppPts   = useMemo(() => simulateFaultControlled(params, sys, k1, k2, 0.1, 6.0, 0.01),
+    [params, sys, zetaD, wnD]);
+  const lqrPts  = useMemo(
+    () => lqr ? simulateFaultControlled(params, sys, lqr.k1, lqr.k2, 0.1, 6.0, 0.01) : [],
+    [params, sys, lqr]);
+  const luePts  = useMemo(
+    () => simulateFaultObserver(params, sys, k1, k2, obs.l1, obs.l2, 0.1, 6.0, 0.002),
+    [params, sys, zetaD, wnD, obs]);
+  const kalPts  = useMemo(
+    () => kal ? simulateFaultObserver(params, sys, k1, k2, kal.l1, kal.l2, 0.1, 6.0, 0.002) : [],
+    [params, sys, zetaD, wnD, kal]);
+  const lqgPts  = useMemo(
+    () => (lqr && kal) ? simulateFaultObserver(params, sys, lqr.k1, lqr.k2, kal.l1, kal.l2, 0.1, 6.0, 0.002) : [],
+    [params, sys, lqr, kal]);
+  const ctrlPts = mode === "pp" ? ppPts
+    : mode === "lqr" ? lqrPts
+    : mode === "lue" ? luePts
+    : mode === "kal" ? kalPts
+    : lqgPts;
+
+  // SVG geometry
+  const W = 720, SH = 340, ml = 56, mr = 24, mt = 14, mb = 28;
+  const pw = W - ml - mr;
+  const mid = mt + (SH - mt - mb) / 2 - 6;
+  const sep = 10;
+  const tEnd = olPts.length ? olPts[olPts.length - 1].t : 6;
+
+  const allD = [...olPts, ...ctrlPts].map(p => p.delta * 180 / Math.PI).filter(isFinite);
+  const allW = [...olPts, ...ctrlPts].map(p => p.domega).filter(isFinite);
+  const dMin = Math.min(...allD), dMax = Math.max(...allD);
+  const wMin = Math.min(...allW), wMax = Math.max(...allW);
+  const dPad = (dMax - dMin) * 0.15 + 3;
+  const wPad = (wMax - wMin) * 0.15 + 0.05;
+
+  const Xt   = t => lin(t, 0, tEnd, ml, W - mr);
+  const Ydel = v => lin(v, dMin-dPad, dMax+dPad, mid-2, mt);
+  const Ydom = v => lin(v, wMin-wPad, wMax+wPad, SH-mb, mid+sep);
+
+  const olDPath = svgPath(olPts,   p => Xt(p.t), p => Ydel(p.delta*180/Math.PI), [mt, mid]);
+  const clDPath = svgPath(ctrlPts, p => Xt(p.t), p => Ydel(p.delta*180/Math.PI), [mt, mid]);
+  const olWPath = svgPath(olPts,   p => Xt(p.t), p => Ydom(p.domega), [mid+sep, SH-mb]);
+  const clWPath = svgPath(ctrlPts, p => Xt(p.t), p => Ydom(p.domega), [mid+sep, SH-mb]);
+
+  const tStep = niceStep(tEnd / 5);
+
+  return (
+    <div style={{ width:"100%", height:"100%", overflowY:"auto",
+      padding:"24px 32px", display:"flex", flexDirection:"column", gap:20 }}>
+
+      {/* ── Mode switcher ── */}
+      <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
+        {[["pp","⊕ Pole Placement","B.1"],["lqr","◎ LQR","B.2"],["lue","⊡ Observer","B.3"],["kal","∿ Kalman","B.4"],["lqg","⊛ LQG","B.5"]].map(([id,lbl,sub]) => (
+          <button key={id} onClick={() => setMode(id)} style={{
+            background: mode===id ? K.card : "transparent",
+            border: `1px solid ${mode===id ? K.orange : K.border}`,
+            color: mode===id ? K.orange : K.muted,
+            borderRadius:5, padding:"5px 18px", fontSize:12,
+            cursor:"pointer", fontFamily:"inherit",
+          }}>
+            {lbl}{" "}<span style={{ fontSize:9, color:K.muted }}>App. {sub}</span>
+          </button>
+        ))}
+        <span style={{ color:K.muted, fontSize:9, marginLeft:6 }}>
+          {mode==="pp"  ? "Exact eigenvalue placement via Ackermann's formula"
+          : mode==="lqr" ? "Optimal Q/R trade-off via analytical CARE"
+          : mode==="lue" ? "Deterministic observer — poles placed 3–5× faster than plant"
+          : mode==="kal" ? "Optimal observer — noise covariances Qn/Rn drive gains"
+          :                "LQR + Kalman: separation principle (B.2 + B.4 combined)"}
+        </span>
+        {D >= 0.4 && mode !== "lqr" && (
+          <span style={{ color:K.amber, fontSize:9, marginLeft:"auto" }}>
+            Tip: lower D below 0.4 to see underdamped oscillation
+          </span>
+        )}
+      </div>
+
+      {/* ── Sliders + results card (mode-dependent) ── */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14 }}>
+        {mode === "pp" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_d</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{zetaD.toFixed(2)}</span>
+            </div>
+            <input type="range" min={0.1} max={0.95} step={0.05} value={zetaD}
+              onChange={e => setZetaD(+e.target.value)}
+              style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>desired damping ratio</div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.teal, fontWeight:700, fontSize:13 }}>ωn_d [rad/s]</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{wnD.toFixed(1)}</span>
+            </div>
+            <input type="range" min={0.5} max={12} step={0.5} value={wnD}
+              onChange={e => setWnD(+e.target.value)}
+              style={{ width:"100%", accentColor:K.teal, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>OL ωn = {f2(sys.omega_n)} rad/s</div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>Ackermann gains</div>
+            {[
+              { l:"k₁ (angle)", v:f3(k1), c:k1>=0?K.green:K.orange, n:k1>=0?"adds sync.":"reduces sync." },
+              { l:"k₂ (speed)", v:f3(k2), c:k2>=0?K.green:K.orange, n:k2>=0?"adds damp.":"reduces damp." },
+              { l:"CL Re(λ)", v:`${f3(-sigmaD)} rad/s`, c:K.blue },
+              { l:"CL Im(λ)", v:`±${f3(wdD)} rad/s`,   c:K.purple },
+            ].map(({ l, v, c, n }) => (
+              <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
+                <span style={{ color:K.muted }}>{l}<span style={{ fontSize:8, marginLeft:3 }}>({n})</span></span>
+                <span style={{ color:c, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </>) : mode === "lqr" ? (<>
+          {[
+            { lbl:"Qδ", val:qDel, set:setQDel, min:0.1, max:100, step:0.5, col:K.amber,
+              note:"angle weight · Bryson: 1/δmax² (δmax=0.5→Qδ≈4)" },
+            { lbl:"QΔω", val:qOme, set:setQOme, min:1, max:500, step:5, col:K.green,
+              note:"speed weight · Bryson: 1/Δωmax² (0.1 rad/s→100)" },
+            { lbl:"R", val:rLqr, set:setRLqr, min:0.1, max:200, step:1, col:K.red,
+              note:"effort penalty · Bryson: 1/ΔPmmax² (0.2 pu→25)" },
+          ].map(({ lbl, val, set, min, max, step, col, note }) => (
+            <div key={lbl} style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                <span style={{ color:col, fontWeight:700, fontSize:13 }}>{lbl}</span>
+                <span style={{ color:K.white, fontFamily:"monospace" }}>{val.toFixed(1)}</span>
+              </div>
+              <input type="range" min={min} max={max} step={step} value={val}
+                onChange={e => set(+e.target.value)}
+                style={{ width:"100%", accentColor:col, cursor:"pointer" }} />
+              <div style={{ fontSize:8.5, color:K.muted, marginTop:3 }}>{note}</div>
+            </div>
+          ))}
+        </>) : mode === "lue" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.purple, fontWeight:700, fontSize:13 }}>ζ_o</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{zetaO.toFixed(2)}</span>
+            </div>
+            <input type="range" min={0.1} max={1.0} step={0.05} value={zetaO}
+              onChange={e => setZetaO(+e.target.value)}
+              style={{ width:"100%", accentColor:K.purple, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>observer damping ratio</div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+              <span style={{ color:K.orange, fontWeight:700, fontSize:13 }}>ωn_o [rad/s]</span>
+              <span style={{ color:K.white, fontFamily:"monospace" }}>{wnO.toFixed(1)}</span>
+            </div>
+            <input type="range" min={1} max={30} step={0.5} value={wnO}
+              onChange={e => setWnO(+e.target.value)}
+              style={{ width:"100%", accentColor:K.orange, cursor:"pointer" }} />
+            <div style={{ fontSize:8.5, color:K.muted, marginTop:2 }}>
+              rule: ωn_o ≈ 3–5× ωn_plant ({f2(sys.omega_n)} rad/s)
+            </div>
+          </div>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>Ackermann gains (dual)</div>
+            {[
+              { l:"l₁ (angle)", v:f3(obs.l1) },
+              { l:"l₂ (speed)", v:f3(obs.l2) },
+              { l:"Obs Re(λ)", v:`${f3(-obsSigma)} rad/s` },
+              { l:"Obs Im(λ)", v:`±${f3(obsWd)} rad/s` },
+            ].map(({ l, v }) => (
+              <div key={l} style={{ display:"flex", justifyContent:"space-between", padding:"3px 0", borderBottom:`1px solid ${K.border}`, fontSize:10 }}>
+                <span style={{ color:K.muted }}>{l}</span>
+                <span style={{ color:K.orange, fontFamily:"monospace" }}>{v}</span>
+              </div>
+            ))}
+          </div>
+        </>) : mode === "kal" ? (<>
+          {[
+            { lbl:"Qd", val:kfQd, set:setKfQd, min:0.001, max:1,   step:0.01, col:K.blue,
+              note:"process noise on δ — load angle disturbance σ²" },
+            { lbl:"Qω", val:kfQw, set:setKfQw, min:0.01,  max:10,  step:0.1,  col:K.teal,
+              note:"process noise on Δω — load/renewable intermittency σ²" },
+            { lbl:"Rn", val:kfRn, set:setKfRn, min:0.001, max:0.5, step:0.005, col:K.purple,
+              note:"Δω measurement noise — PMU frequency resolution σ²" },
+          ].map(({ lbl, val, set, min, max, step, col, note }) => (
+            <div key={lbl} style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                <span style={{ color:col, fontWeight:700, fontSize:13 }}>{lbl}</span>
+                <span style={{ color:K.white, fontFamily:"monospace" }}>{val.toFixed(3)}</span>
+              </div>
+              <input type="range" min={min} max={max} step={step} value={val}
+                onChange={e => set(+e.target.value)}
+                style={{ width:"100%", accentColor:col, cursor:"pointer" }} />
+              <div style={{ fontSize:8.5, color:K.muted, marginTop:3 }}>{note}</div>
+            </div>
+          ))}
+        </>) : mode === "lqg" ? (<>
+          <div style={{ background:K.card, border:`1px solid ${K.border}`, borderRadius:8, padding:"14px 16px", gridColumn:"span 3" }}>
+            <div style={{ color:K.amber, fontSize:9, letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8, fontWeight:700 }}>LQG = LQR (B.2) + Kalman Filter (B.4) — Separation Principle</div>
+            <div style={{ display:"flex", gap:24, flexWrap:"wrap", fontSize:10.5, fontFamily:"monospace", color:K.text, lineHeight:2 }}>
+              <div><span style={{ color:K.teal }}>Controller K:</span> k₁={lqr?f3(lqr.k1):"—"}, k₂={lqr?f3(lqr.k2):"—"}</div>
+              <div><span style={{ color:K.purple }}>Observer L:</span> l₁={kal?f3(kal.l1):"—"}, l₂={kal?f3(kal.l2):"—"}</div>
+              <div style={{ color:K.muted, fontSize:9 }}>Uses current LQR Q/R and Kalman Qn/Rn settings — adjust in those tabs.</div>
+            </div>
+          </div>
+        </>) : null}
+      </div>
+
+      {/* ── Formula / P-matrix info bar ── */}
+      {mode === "pp" ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A_cl = A − B·K</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ 0,  1 ]<br/>
+              [ {f3(-wnD*wnD)},  {f3(-2*sigmaD)} ]
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Ackermann (2×2)</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              k₁ = M·ωn_d² − Ks = {f3(k1)}<br/>
+              k₂ = 2M·ζ_d·ωn_d − D = {f3(k2)}
+            </div>
+          </div>
+        </div>
+      ) : lqr ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>CARE solution P (symmetric)</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ {f3(lqr.p11)},  {f3(lqr.p12)} ]<br/>
+              [ {f3(lqr.p12)},  {f3(lqr.p22)} ]
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>LQR gains K = R⁻¹BᵀP</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              k₁ = p₁₂/(r·M) = {f3(lqr.k1)}<br/>
+              k₂ = p₂₂/(r·M) = {f3(lqr.k2)}
+            </div>
+          </div>
+          {lqrCl && (
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Closed-loop poles</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                Re = {f3(-lqrCl.sigma)} rad/s<br/>
+                Im = ±{f3(lqrCl.wd)} rad/s
+              </div>
+            </div>
+          )}
+        </div>
+      ) : mode === "lue" ? (
+        <div style={{ background:K.card, border:`1px solid ${K.border}`,
+          borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+          <div>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>A − L·C (observer, C=[0,1])</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              [ 0,  {f3(1 - obs.l1)} ]<br/>
+              [ {f3(-sys.Ks/M)},  {f3(-D/M - obs.l2)} ]
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Dual Ackermann gains L</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              l₁ = 1 − ωn_o²·M/Ks = {f3(obs.l1)}<br/>
+              l₂ = 2ζ_o·ωn_o − D/M = {f3(obs.l2)}
+            </div>
+          </div>
+          <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+            <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Observer poles</div>
+            <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+              Re = {f3(-obsSigma)} rad/s<br/>
+              Im = ±{f3(obsWd)} rad/s
+            </div>
+          </div>
+        </div>
+      ) : mode === "kal" ? (
+        kal ? (
+          <div style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+            <div>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Filter CARE solution S (C=[0,1])</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                [ {f3(kal.s11)},  {f3(kal.s12)} ]<br/>
+                [ {f3(kal.s12)},  {f3(kal.s22)} ]
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Kalman gains L = S·Cᵀ/Rn</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                l₁ = s₁₂/Rn = {f3(kal.l1)}<br/>
+                l₂ = s₂₂/Rn = {f3(kal.l2)}
+              </div>
+            </div>
+          </div>
+        ) : <div style={{ color:K.red, fontSize:11 }}>Filter CARE failed — adjust Qn/Rn.</div>
+      ) : mode === "lqg" ? (
+        (lqr && kal) ? (
+          <div style={{ background:K.card, border:`1px solid ${K.border}`,
+            borderRadius:8, padding:"12px 16px", display:"flex", gap:32, alignItems:"center", flexWrap:"wrap" }}>
+            <div>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>LQR poles (controller)</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                K = [{f3(lqr.k1)}, {f3(lqr.k2)}]
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Kalman poles (observer)</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                L = [{f3(kal.l1)}, {f3(kal.l2)}]ᵀ
+              </div>
+            </div>
+            <div style={{ borderLeft:`1px solid ${K.border}`, paddingLeft:28 }}>
+              <div style={{ color:K.muted, fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:6 }}>Separation principle</div>
+              <div style={{ fontFamily:"monospace", fontSize:10.5, color:K.text, lineHeight:2 }}>
+                CL poles = K-poles ∪ L-poles<br/>
+                4 eigenvalues total (2+2)
+              </div>
+            </div>
+          </div>
+        ) : <div style={{ color:K.red, fontSize:11 }}>LQG requires valid LQR and Kalman solutions.</div>
+      ) : (
+        <div style={{ color:K.red, fontSize:11 }}>CARE returned no solution — adjust Q/R.</div>
+      )}
+
+      {/* ── Time-domain comparison ── */}
+      <div style={{ background:K.card, border:`1px solid ${K.border}`,
+        borderRadius:8, overflow:"hidden" }}>
+        <div style={{ padding:"8px 14px", borderBottom:`1px solid ${K.border}`,
+          display:"flex", gap:20, alignItems:"center", fontSize:9.5 }}>
+          <span style={{ color:K.blue }}>— open-loop</span>
+          <span style={{ color: mode==="pp"?K.green : mode==="lqr"?K.teal : mode==="lue"?K.orange : mode==="kal"?K.purple : K.amber }}>
+            — {mode==="pp"?"pole placement" : mode==="lqr"?"LQR" : mode==="lue"?"observer (K·x̂)" : mode==="kal"?"Kalman (K·x̂)" : "LQG"}
+          </span>
+          {(mode==="lue"||mode==="kal"||mode==="lqg") && <span style={{ color:mode==="lue"?K.orange:mode==="kal"?K.purple:K.amber, opacity:0.6 }}>- - estimated x̂</span>}
+          <span style={{ color:K.muted }}>fault cleared at t_c=0.1 s</span>
+        </div>
+        <svg viewBox={`0 0 ${W} ${SH}`} style={{ width:"100%", display:"block" }}>
+          <rect x={ml} y={mt}      width={pw} height={mid-mt-2}        fill={K.grid} />
+          <rect x={ml} y={mid+sep} width={pw} height={SH-mb-mid-sep}   fill={K.grid} />
+          {Array.from({ length: Math.floor(tEnd / tStep) + 1 }, (_, i) => i * tStep)
+            .filter(t => t <= tEnd + 0.01).map(t => (
+            <g key={t}>
+              <line x1={Xt(t)} x2={Xt(t)} y1={mt} y2={SH-mb} stroke={K.border} strokeWidth={0.6} />
+              <text x={Xt(t)} y={SH-mb+12} textAnchor="middle" fontSize={8.5} fill={K.muted}>{t.toFixed(1)}s</text>
+            </g>
+          ))}
+          <line x1={Xt(0.1)} x2={Xt(0.1)} y1={mt} y2={SH-mb}
+            stroke={K.red} strokeWidth={1.2} strokeDasharray="4,3" opacity={0.7} />
+          {/* δ₀ reference */}
+          <line x1={ml} x2={W-mr} y1={Ydel(sys.delta0*180/Math.PI)} y2={Ydel(sys.delta0*180/Math.PI)}
+            stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+          <line x1={ml} x2={W-mr} y1={Ydom(0)} y2={Ydom(0)}
+            stroke={K.muted} strokeWidth={0.7} strokeDasharray="3,4" />
+          {/* Open-loop paths */}
+          {olDPath && <path d={olDPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
+          {olWPath && <path d={olWPath} fill="none" stroke={K.blue}  strokeWidth={1.8} />}
+          {/* Closed-loop paths */}
+          {(() => {
+            const col = mode==="pp"?K.green : mode==="lqr"?K.teal : mode==="lue"?K.orange : mode==="kal"?K.purple : K.amber;
+            return (<>
+              {clDPath && <path d={clDPath} fill="none" stroke={col} strokeWidth={2.2} />}
+              {clWPath && <path d={clWPath} fill="none" stroke={col} strokeWidth={2.2} />}
+            </>);
+          })()}
+          {/* Estimated-state dashed traces for observer modes */}
+          {(mode==="lue"||mode==="kal"||mode==="lqg") && (() => {
+            const src  = mode==="lue" ? luePts : mode==="kal" ? kalPts : lqgPts;
+            const col  = mode==="lue" ? K.orange : mode==="kal" ? K.purple : K.amber;
+            const dhPath = svgPath(src, p => Xt(p.t), p => Ydel(p.dHat*180/Math.PI), [mt, mid]);
+            const ohPath = svgPath(src, p => Xt(p.t), p => Ydom(p.oHat), [mid+sep, SH-mb]);
+            return (<>
+              {dhPath && <path d={dhPath} fill="none" stroke={col} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+              {ohPath && <path d={ohPath} fill="none" stroke={col} strokeWidth={1.4} strokeDasharray="5,3" opacity={0.7} />}
+            </>);
+          })()}
+          <text x={ml+8} y={mt+14}      fontSize={9} fill={K.blue}>δ [deg]</text>
+          <text x={ml+8} y={mid+sep+14} fontSize={9} fill={K.blue}>Δω [rad/s]</text>
+          <text x={W/2}  y={SH-3} textAnchor="middle" fontSize={9} fill={K.muted}>Time [s]</text>
+        </svg>
+      </div>
+
+      {/* ── Footer note ── */}
+      <div style={{ fontSize:9.5, color:K.muted, lineHeight:1.7 }}>
+        {mode === "pp"
+          ? "Pole Placement places eigenvalues exactly. k₂>0 adds damping torque — same principle as a PSS. k₁>0 adds synchronising torque."
+          : mode === "lqr"
+          ? "LQR minimises J=∫(Qδ·δ²+QΔω·Δω²+R·u²)dt. Increasing Qδ/QΔω vs R → more aggressive gains. Bryson's rule: set Q=diag(1/x²max), R=1/u²max."
+          : mode === "lue"
+          ? "Luenberger observer reconstructs [δ̂,Δω̂] from y=Δω (C=[0,1]). Dual Ackermann places observer poles 3–5× faster than plant. u=−K·x̂ (output feedback). Dashed = estimated state converging to true trajectory."
+          : mode === "kal"
+          ? "Kalman filter is the LQR dual: filter CARE AS+SAᵀ−SCᵀRn⁻¹CS+Qn=0 → L=SCᵀ/Rn. Larger Qn/Rn → more aggressive observer. Optimal in minimum-variance sense for Gaussian noise."
+          : "LQG = LQR controller (K) + Kalman filter (L). Certainty Equivalence: u=−K·x̂. Separation Principle: CL poles = K-poles ∪ L-poles independently. Adjust weights in LQR/Kalman tabs."}
+      </div>
+
     </div>
   );
 }
@@ -1293,6 +2135,22 @@ export default function PowerSystems() {
             </button>
           );
         })}
+        {/* Stability indicator — like NonlinearSystem's Hopf badge */}
+        <div style={{ marginLeft:"auto", padding:"0 18px", display:"flex", alignItems:"center", gap:8, fontSize:10 }}>
+          {sys ? (
+            sys.zeta < 0 ? (
+              <span style={{ color:K.red, fontWeight:700 }}>● UNSTABLE</span>
+            ) : params.Pm >= sys.Pmax * 0.98 ? (
+              <span style={{ color:K.amber }}>⚠ near saddle-node (Pm ≈ Pmax)</span>
+            ) : sys.zeta < 0.05 ? (
+              <span style={{ color:K.amber }}>⚠ low damping  damp={sys.zeta.toFixed(3)}</span>
+            ) : (
+              <span style={{ color:K.green }}>● stable  damp={sys.zeta.toFixed(3)}</span>
+            )
+          ) : (
+            <span style={{ color:K.red }}>⊗ no equilibrium</span>
+          )}
+        </div>
       </div>
 
       {/* CONTENT */}
@@ -1303,9 +2161,11 @@ export default function PowerSystems() {
         {activeTab === "time-domain"    && <TimeDomainPlot    sys={sys} params={params} />}
         {activeTab === "bifurcation"    && <BifurcationPlot   sys={sys} params={params} />}
         {activeTab === "system"         && <SystemPanel        sys={sys} params={params} />}
+        {activeTab === "control"        && <ControlPanel1      sys={sys} params={params} />}
         {activeTab === "theory"         && <TheoryPanel        sys={sys} params={params} />}
       </div>
       </>)}
+      {chapter === 'ch0' && <TaxonomyPage goTo={goTo} />}
       {chapter === 'ch2' && <Ch2 />}
       {chapter === 'ch3' && <Ch3 />}
       {chapter === 'ch4' && <Ch4 />}

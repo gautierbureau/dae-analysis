@@ -658,7 +658,7 @@ States: (washout state, lead-lag state)
 - [x] **Time Domain tab** (∿) — three overlays: no-PSS / tuned-PSS / over-gain-PSS
 - [x] **Bode tab** (〜) — H_Δω/VPSS(jω) open-loop plant; phase-lead effect
       of T1/T2 compensation; post-compensation Bode; waterbed bump
-- [ ] **Nyquist tab** (○) — loop gain L(jω) = Ks·H(jω); encirclement count;
+- [x] **Nyquist tab** (○) — loop gain L(jω) = Ks·H(jω); encirclement count;
       gain and phase margins per IEEE Std 421.5
 - [x] **Pole Map tab** (×) — show damping recovery as Ks increases;
       over-gain instability boundary; all PSS + AVR + EM poles
@@ -767,8 +767,8 @@ experience with progress tracking.
 - [x] Chapter selector — sidebar or top breadcrumb with chapter list
 - [x] "Next" / "Previous" buttons between chapters
 - [x] Chapter prerequisite locking (Ch.2 unlocks after Ch.1 is visited)
-- [ ] Equation rendering (MathJax or KaTeX) for theory panels
-- [ ] Hopf / saddle-node stability indicator in header (like NonlinearSystem's Hopf badge)
+- [x] Equation rendering (KaTeX) for theory panels
+- [x] Hopf / saddle-node stability indicator in header (like NonlinearSystem's Hopf badge)
 
 ---
 

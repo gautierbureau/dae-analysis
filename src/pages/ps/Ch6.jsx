@@ -38,6 +38,7 @@ const TABS6 = [
   { id:"phase-portrait6", label:"Phase Portrait", glyph:"◐" },
   { id:"time-domain6",    label:"Time Domain",    glyph:"∿" },
   { id:"bode6",           label:"Bode",           glyph:"〜" },
+  { id:"nyquist6",        label:"Nyquist",        glyph:"○" },
   { id:"pole-map6",       label:"Pole Map",       glyph:"×" },
   { id:"bifurcation6",    label:"Bifurcation",    glyph:"⊕" },
   { id:"system6",         label:"System",         glyph:"Σ" },
@@ -329,6 +330,44 @@ function frequencyResponse6(sys,p){
     const im=CVt.reduce((s,c,i)=>s+c*sol[i].im,0);
     const mag=Math.hypot(re,im);
     return {omega,mag,magDb:20*Math.log10(Math.max(mag,1e-10)),phase:Math.atan2(im,re)*180/Math.PI};
+  });
+}
+
+// PSS open-loop gain L(jω) = H_plant(jω) · H_PSS(jω)
+// H_plant: (jωI−A)⁻¹ from VPSS injection to Δω output
+// H_PSS: Ks·washout·lead-lag1·lead-lag2  (analytical)
+// Returns [{omega,re,im,mag,magDb,phase}] for ω in [0.02, 200] rad/s
+function nyquistLoopGain(sys, p) {
+  if (!sys) return [];
+  const { A } = sys;
+  const n = 7;
+  // VPSS enters dEfd/dt = (Ka*(Vref+VPSS-Vt)−Efd)/Te → B index 3 = Ka/Te
+  const B_vpss = Array(n).fill(0); B_vpss[3] = p.Ka / p.Te;
+  // Output: Δω (index 1)
+  const C_omega = Array(n).fill(0); C_omega[1] = 1;
+  const freqs = Array.from({length:200}, (_,i) => Math.pow(10, -1.7 + i*4/199));
+  return freqs.map(omega => {
+    // H_plant = C_omega·(jωI−A)⁻¹·B_vpss via complexSolveN
+    const Zr = A.map(row => row.map(a => -a));
+    const Zi = Array.from({length:n}, (_,i) => Array.from({length:n}, (_,j) => i===j?omega:0));
+    const sol = complexSolveN(Zr, Zi, B_vpss, n);
+    const hp_r = C_omega.reduce((s,c,i) => s+c*sol[i].re, 0);
+    const hp_i = C_omega.reduce((s,c,i) => s+c*sol[i].im, 0);
+    // H_PSS(jω) = Ks · (jωTw/(1+jωTw)) · ((1+jωT1)/(1+jωT2)) · ((1+jωT3)/(1+jωT4))
+    const { Ks, Tw, T1, T2, T3, T4 } = p;
+    const wt = omega*Tw;
+    const ww_r = wt*wt/(1+wt*wt), ww_i = wt/(1+wt*wt); // washout
+    const t1=omega*T1,t2=omega*T2,t3=omega*T3,t4=omega*T4;
+    const ll1_r=(1+t1*t2)/(1+t2*t2), ll1_i=(t1-t2)/(1+t2*t2); // lead-lag 1
+    const ll2_r=(1+t3*t4)/(1+t4*t4), ll2_i=(t3-t4)/(1+t4*t4); // lead-lag 2
+    // multiply: washout × ll1 × ll2 × Ks
+    const m1_r=ww_r*ll1_r-ww_i*ll1_i, m1_i=ww_r*ll1_i+ww_i*ll1_r;
+    const m2_r=m1_r*ll2_r-m1_i*ll2_i, m2_i=m1_r*ll2_i+m1_i*ll2_r;
+    const hpss_r=Ks*m2_r, hpss_i=Ks*m2_i;
+    // L = H_plant × H_PSS
+    const re=hp_r*hpss_r-hp_i*hpss_i, im=hp_r*hpss_i+hp_i*hpss_r;
+    const mag=Math.hypot(re,im);
+    return {omega, re, im, mag, magDb:20*Math.log10(Math.max(mag,1e-10)), phase:Math.atan2(im,re)*180/Math.PI};
   });
 }
 
@@ -1018,6 +1057,120 @@ function PhasePortrait6({ sys, params }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  NYQUIST PANEL  (Appendix B.10 — PSS loop gain)
+// ═══════════════════════════════════════════════════════════════════
+function NyquistPanel6({ sys, params }) {
+  if (!sys) return <div style={{color:K.muted,padding:32}}>No equilibrium.</div>;
+  const pts = useMemo(() => nyquistLoopGain(sys, params),
+    [sys, params.Ka, params.Te, params.Ks, params.Tw, params.T1, params.T2, params.T3, params.T4]);
+
+  // Gain crossover (|L|≈1) → phase margin
+  let pm = null, gm = null;
+  for (let i=1; i<pts.length; i++) {
+    if (pts[i-1].mag >= 1 && pts[i].mag < 1) {
+      const t = (1-pts[i-1].mag)/(pts[i].mag-pts[i-1].mag);
+      const ph = pts[i-1].phase + t*(pts[i].phase-pts[i-1].phase);
+      pm = 180 + ph;
+    }
+    if ((pts[i-1].phase >= -180 && pts[i].phase < -180) ||
+        (pts[i-1].phase <= -180 && pts[i].phase > -180)) {
+      const t = (-180-pts[i-1].phase)/(pts[i].phase-pts[i-1].phase);
+      const m = pts[i-1].mag + t*(pts[i].mag-pts[i-1].mag);
+      gm = m > 1e-6 ? -20*Math.log10(m) : null;
+    }
+  }
+
+  const W=700, H=420, ml=60, mr=30, mt=20, mb=40;
+  const allRe = pts.map(p=>p.re).filter(isFinite);
+  const allIm = pts.map(p=>p.im).filter(isFinite);
+  const rMin=Math.min(...allRe,-1.5)-0.2, rMax=Math.max(...allRe,0.5)+0.2;
+  const iExt=Math.max(Math.abs(Math.min(...allIm)),Math.abs(Math.max(...allIm)),0.5)+0.2;
+  const px=v=>ml+(v-rMin)/(rMax-rMin)*(W-ml-mr);
+  const py=v=>mt+(iExt-v)/(2*iExt)*(H-mt-mb);
+
+  // Build SVG path for L(jω) ω>0 and mirror (conjugate) ω<0
+  let dPos="", dNeg="";
+  pts.forEach((p,i)=>{
+    if(!isFinite(p.re)||!isFinite(p.im)) return;
+    const x=px(p.re).toFixed(1), yP=py(p.im).toFixed(1), yN=py(-p.im).toFixed(1);
+    dPos+=(i===0?"M":"L")+x+","+yP;
+    dNeg+=(i===0?"M":"L")+x+","+yN;
+  });
+
+  // Grid lines
+  const gridRe=[...Array.from({length:7},(_,i)=>rMin+i*(rMax-rMin)/6)];
+  const gridIm=[...Array.from({length:7},(_,i)=>-iExt+i*(2*iExt)/6)];
+
+  return (
+    <div style={{display:"flex",gap:16,flexWrap:"wrap"}}>
+      <svg width={W} height={H} style={{background:K.grid,borderRadius:6,flexShrink:0}}>
+        {gridRe.map(v=>(
+          <line key={v} x1={px(v)} y1={mt} x2={px(v)} y2={H-mb} stroke={K.border} strokeWidth={0.5}/>
+        ))}
+        {gridIm.map(v=>(
+          <line key={v} x1={ml} y1={py(v)} x2={W-mr} y2={py(v)} stroke={K.border} strokeWidth={0.5}/>
+        ))}
+        {/* Axes */}
+        <line x1={ml} y1={py(0)} x2={W-mr} y2={py(0)} stroke={K.muted} strokeWidth={1}/>
+        <line x1={px(0)} y1={mt} x2={px(0)} y2={H-mb} stroke={K.muted} strokeWidth={1}/>
+        {/* Critical point -1+0j */}
+        <circle cx={px(-1)} cy={py(0)} r={7} fill="none" stroke={K.red} strokeWidth={2}/>
+        <circle cx={px(-1)} cy={py(0)} r={2} fill={K.red}/>
+        <text x={px(-1)+10} y={py(0)-6} fontSize={9} fill={K.red}>−1</text>
+        {/* L(jω) ω>0 (solid blue) and ω<0 mirror (dashed) */}
+        {dPos && <path d={dPos} fill="none" stroke={K.blue} strokeWidth={2}/>}
+        {dNeg && <path d={dNeg} fill="none" stroke={K.blue} strokeWidth={1.2} strokeDasharray="5,3" opacity={0.5}/>}
+        {/* Start arrow at ω→0+ */}
+        {pts.length>0&&isFinite(pts[0].re)&&(
+          <circle cx={px(pts[0].re)} cy={py(pts[0].im)} r={4} fill={K.teal}/>
+        )}
+        {/* Axis labels */}
+        {gridRe.map(v=>(
+          <text key={v} x={px(v)} y={H-mb+14} textAnchor="middle" fontSize={8} fill={K.muted}>{f2(v)}</text>
+        ))}
+        {gridIm.filter((_,i)=>i!==3).map(v=>(
+          <text key={v} x={ml-4} y={py(v)+3} textAnchor="end" fontSize={8} fill={K.muted}>{f2(v)}</text>
+        ))}
+        <text x={W/2} y={H-2} textAnchor="middle" fontSize={9} fill={K.muted}>Re L(jω)</text>
+        <text x={12} y={H/2} textAnchor="middle" fontSize={9} fill={K.muted}
+          transform={`rotate(-90,12,${H/2})`}>Im L(jω)</text>
+      </svg>
+      {/* Margins info */}
+      <div style={{display:"flex",flexDirection:"column",gap:12,minWidth:180}}>
+        <div style={{background:K.card,borderRadius:6,padding:12,border:`1px solid ${K.border}`}}>
+          <div style={{color:K.muted,fontSize:9,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:8}}>Stability margins</div>
+          {[
+            {l:"Phase margin",v:pm!=null?`${f1(pm)}°`:"—",c:pm!=null&&pm>30?K.green:K.red,note:"IEEE target > 30°"},
+            {l:"Gain margin",v:gm!=null?`${f1(gm)} dB`:"—",c:gm!=null&&gm>6?K.green:K.red,note:"IEEE target > 6 dB"},
+          ].map(({l,v,c,note})=>(
+            <div key={l} style={{borderBottom:`1px solid ${K.border}`,paddingBottom:6,marginBottom:6}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:10.5}}>
+                <span style={{color:K.muted}}>{l}</span>
+                <span style={{color:c,fontFamily:"monospace",fontWeight:700}}>{v}</span>
+              </div>
+              <div style={{fontSize:8,color:K.muted,marginTop:2}}>{note}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{background:K.card,borderRadius:6,padding:12,border:`1px solid ${K.border}`}}>
+          <div style={{color:K.muted,fontSize:9,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:6}}>Legend</div>
+          <div style={{fontSize:9,lineHeight:1.9,color:K.text}}>
+            <span style={{color:K.blue}}>— </span>L(jω), ω &gt; 0<br/>
+            <span style={{color:K.blue,opacity:0.5}}>- - </span>L(jω), ω &lt; 0<br/>
+            <span style={{color:K.teal}}>● </span>ω → 0⁺<br/>
+            <span style={{color:K.red}}>⊙ </span>critical point −1<br/>
+          </div>
+          <div style={{fontSize:8.5,color:K.muted,marginTop:8,lineHeight:1.6}}>
+            Nyquist criterion: stable if L(jω) does not encircle −1+0j.<br/>
+            L = H_plant(jω) · H_PSS(jω)
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  CH6 MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════
 export default function Ch6() {
@@ -1094,6 +1247,7 @@ export default function Ch6() {
         {tab==="phase-portrait6" && <PhasePortrait6 sys={sys} params={params}/>}
         {tab==="time-domain6"    && <TimeDomain6    sys={sys} params={params}/>}
         {tab==="bode6"           && <BodePanel6     sys={sys} params={params}/>}
+        {tab==="nyquist6"        && <NyquistPanel6  sys={sys} params={params}/>}
         {tab==="pole-map6"       && <PoleMap6       sys={sys} params={params}/>}
         {tab==="bifurcation6"    && <BifurcationPanel6 sys={sys} params={params}/>}
         {tab==="system6"         && <SystemPanel6   sys={sys} params={params}/>}
